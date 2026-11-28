@@ -2,6 +2,6 @@
   "release": 21,
   "kit": true,
   "classpath_mods": [
-    "panel-management-framework@0.2.0-dev.2.bo.5"
+    "panel-management-framework@0.3.0-dev.6"
   ]
 }
