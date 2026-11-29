@@ -107,6 +107,7 @@ SCALARS = {
 PORTS = {
     "audio_inport": "InputAudioPortType", "audio_outport": "OutputAudioPortType",
     "value_inport": "InputValuePortType", "value_outport": "OutputValuePortType",
+    "event_inport": "InputEventPortType", "event_outport": "OutputEventPortType",
 }
 BINOPS = [  # lowest precedence first
     {"||": "OrOrExpression"},
@@ -237,6 +238,11 @@ class Parser:
             self.fail(f"{kw} needs an element type, e.g. {kw}<f32>")
         name = self.ident()
         default = None
+        handler = None
+        if self.t.text == "{":
+            # input event/value port with a handler block, run when an event/value arrives
+            handler = self.block()
+            return B("PortDeclaration", B(kind, inner), name, None, "", handler, None, decl_suffix=[])
         if self.accept("="):
             default = self.expr()
         self.expect(";")
@@ -334,6 +340,14 @@ class Parser:
             value = None if self.t.text == ";" else self.expr()
             self.expect(";")
             return B("ReturnStatement", value)
+        if t.text == "send":
+            # send <value_outport> <expr>;   (SendStatement [port name, None, value], as in Normalizer)
+            self.next()
+            name = self.t.text
+            self.next()
+            value = self.expr()
+            self.expect(";")
+            return B("SendStatement", name, None, value)
         if t.text == "for":
             # shape as in Bitwig's own bytecode: [init decl, None, cond, update, body block]
             self.next()
@@ -520,13 +534,17 @@ class Emitter:
         k = n.kind
         if k == "PortDeclaration":
             ptype, name, c2, c3, c4, default = n.children[:6]
-            if c2 is not None or c3 != "" or c4 is not None:
+            if c2 is not None or c3 != "":
                 raise NotImplementedError(f"port {name}: annotations not supported yet")
             inner = ptype.children[0]
             s = _PORT_NAME[ptype.kind]
             if inner is not None:
                 s += f"<{self.type_(inner)}>"
             s += f" {name}"
+            if c4 is not None:
+                self.out(d, s)
+                self.block(c4, d)
+                return
             if default is not None:
                 s += f" = {self.expr(default)}"
             self.out(d, s + ";")
@@ -582,6 +600,8 @@ class Emitter:
         elif k in ("CallExpression", "PreIncrementExpression", "PostIncrementExpression",
                    "PreDecrementExpression", "PostDecrementExpression"):
             self.out(d, self.expr(n) + ";")
+        elif k == "SendStatement":
+            self.out(d, f"send {n.children[0]} {self.expr(n.children[2])};")
         elif k == "ReturnStatement":
             v = n.children[0]
             self.out(d, "return;" if v is None else f"return {self.expr(v)};")

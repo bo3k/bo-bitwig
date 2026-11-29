@@ -99,6 +99,9 @@ def editor_state(x, y, connections=(), wide=False):  # float_core.component_edit
     return Obj(0xEC, [obj(0x264, desktop(x, y, wide)), lst(0x266, connections), flag(0x267, False)])
 
 
+TRANSPORT_OUTPUTS = {"playing": 0, "beat_time": 1, "beats_per_frame": 2}
+
+
 def connection(source=None, port=0):     # an input connection: source component (inline Obj or Ref) + its output index
     if source is None:
         f = null(0xF8)
@@ -155,6 +158,7 @@ class Param:
     knob: tuple = (0, 0, 11, 11)
     id: str = ""
     knob_size: int = None        # per-knob override of Device.knob_size (1 small, 2 medium, 3 large)
+    inspector: bool = False      # True: the knob is in the Inspector panel instead of the device panel
 
 
 @dataclass
@@ -166,6 +170,7 @@ class Toggle:
     tooltip: str = ""
     id: str = ""
     style: int = 0
+    inspector: tuple = None   # (x, y, w, h): also in the Inspector panel, under a label with the parameter's name
 
 
 @dataclass
@@ -191,6 +196,37 @@ class Display:
     overlay: bool = False    # True: listed after the controls, i.e. drawn on top of them
 
 
+
+
+@dataclass
+class Trigger:
+    """A momentary button (trigger_atom, class 0xEF) feeding an `event_inport<void>` of the same name.
+    One button (class 0x758) is placed per rect; all of them fire the same event."""
+    port: str
+    label: str
+    rects: list
+    tooltip: str = ""
+    style: int = 0               # trigger style (field 0x1A26): 0 BUTTON, 2 INSIDE_DISPLAY, 3 BORDERLESS
+                                 # (theme_greys.py turns bo LUFS's 2 into 3)
+    id: str = ""
+
+
+@dataclass
+class Readout:
+    """A value the DSP sends out (`value_outport<f32>`), held by a settable decimal atom (class 0x7F5)
+    that other code (bo Master) finds by name. Only hidden readouts are supported (no panel widget).
+    Note: every value the DSP sends to it is an undoable change in Bitwig; prefer display outputs or
+    Bitwig's oscilloscope for feeding a UI (bo LUFS keeps its four only for compatibility)."""
+    port: str
+    name: str
+    rect: tuple = (0, 0, 1, 1)
+    unit: str = ""
+    min: float = 0.
+    max: float = 1.
+    default: float = 0.
+    hidden: bool = True
+
+
 @dataclass
 class Device:
     name: str
@@ -207,13 +243,22 @@ class Device:
     # look (None = Bitwig default, output unchanged):
     color_tint: tuple = None     # device_contents.color_tint rgba, e.g. (0.86, 0.82, 0.70, 1.0)
     brightness: int = None       # grid_panel_item.brightness (enum Hfk codes): 0 DARK, 1 NORMAL, 2 BRIGHTER, 3 DISPLAY, 4 BRIGHT, 5 DARKER
-    revision: int = 1             # metadata revision_no: raise it with each released change
     knob_style: int = None       # knob_panel_item.knob_style (enum nVz): 0 NORMAL, 1 LIGHTER, 2 LIGHTEST, 3 DARKEST
     knob_pie_color: int = None   # knob_panel_item.pie_color (enum AlY): 0 red, 1 orange, 6 white, 999 default
     label_color: int = None      # knob_panel_item.label_color (enum AlY)
+    reported_latency: int = 0        # delay reported to Bitwig, in samples (see graph(): delay compensation)
     knob_size: int = 2           # knob_panel_item.knob_size: 1 small, 2 medium, 3 large
+    revision: int = 1             # metadata revision_no: raise it with each released change
     prevent_sleep: bool = False  # device_contents.prevent_sleep: keep processing (and feeding displays) when silent
     labels: list = field(default_factory=list)
+    scopes: list = field(default_factory=list)     # Bitwig oscilloscopes: 11 inputs each (Nitro output name or None)
+    triggers: list = field(default_factory=list)   # Trigger buttons (event_inport<void>)
+    readouts: list = field(default_factory=list)   # Readout atoms on value_outports
+    # Bitwig's spectrum analysers (class 0x73B), read by bo Master: (nitro output name, _, _) each; the other
+    # two items (as in bo Spectrum's ("ana", None, 4.5)) are not stored in the device
+    spectra: list = field(default_factory=list)
+    fft_order: int = 11          # device_contents field 0x2B27: FFT size of the analysers (13 = HUGE, 8192 points)
+    inspector_in_panels: bool = False   # the Inspector panel also carries the flags 0x28A4/0x28A5 (as bo LUFS)
     # image_panel_item (class 0x6B7, names from bitwig.jar): (svg_text, (x, y, w, h), color AlY, scale, opacity)
     # drawn first (under everything). color 1000 = IMAGE (own colours), 6 = white (the default)
     images: list = field(default_factory=list)
@@ -232,10 +277,13 @@ class Device:
         self.params.append(Param(port, label, min, max, default, knob=k, id=kw.pop("id", port.upper()), **kw))
 
     def toggle(self, port, label, default=False, button=(0, 0, 11, 5), tooltip="", id=None,
-               style=ButtonStyle.BUTTON):
+               style=ButtonStyle.BUTTON, inspector=None, inspector_label=None):
         """On/off parameter (boolean_value_atom) shown as a labelled toggle_button_panel_item;
         feeds value_inport<bool>. style: ButtonStyle.BUTTON is Bitwig's standard button."""
-        self.params.append(Toggle(port, label, bool(default), tuple(button), tooltip, id or port.upper(), style))
+        t = Toggle(port, label, bool(default), tuple(button) if button is not None else None, tooltip, id or port.upper(), style,
+                   tuple(inspector) if inspector else None)
+        t.inspector_label = inspector_label or label
+        self.params.append(t)
 
     def choice(self, port, label, options, default=0, rect=(0, 0, 20, 5), tooltip="", id=None,
                inspector=False, buttons=False):
@@ -279,8 +327,8 @@ class Device:
         outs = [p for p in ports if not p["input"]]
         audio_in = next(p for p in ins if p["audio"] and p["channels"] == 2)
         audio_out = next(p for p in outs if p["name"] == "out")
-        by_port = {p.port: p for p in self.params}
-        missing = [p["name"] for p in ins if p is not audio_in and p["name"] not in by_port]
+        by_port = {p.port: p for p in self.params + self.triggers}
+        missing = [p["name"] for p in ins if p is not audio_in and p["name"] not in by_port and p["name"] not in TRANSPORT_OUTPUTS]
         if missing:
             raise ValueError(f"Nitro inputs without a parameter: {missing}")
         unknown = set(by_port) - {p["name"] for p in ins}
@@ -292,12 +340,22 @@ class Device:
         param_objs = {}
         conns = []
         n = 0
+        # Bitwig's transport component (class 1839): outputs 0 playing, 1 beat_time, 2 beats_per_frame.
+        # A Nitro input with one of these names is wired to it (tempo in BPM = beats_per_frame * samplerate * 60).
+        transport = None
         for p in ins:
             if p is audio_in:
                 conns.append(connection(device_in, 0))
                 continue
+            if p["name"] in TRANSPORT_OUTPUTS and p["name"] not in by_port:
+                # a component of its own, ahead of the Nitro module (as in ASD Vibrato); the Nitro
+                # module only refers to it (embedded in the module's inputs, the engine crashed)
+                if transport is None:
+                    transport = Obj(0x72F, [obj(0x1832, editor_state(0, 0)), flag(0x2756, True)])
+                conns.append(connection(Ref(transport), TRANSPORT_OUTPUTS[p["name"]]))
+                continue
             spec = by_port[p["name"]]
-            param_objs[spec.port] = self.param_obj(spec, 72 + 56 * n, 160)
+            param_objs[spec.port] = self.param_obj(spec, 72 + 56 * n, 220 if isinstance(spec, Trigger) else 160)
             n += 1
             conns.append(connection(param_objs[spec.port], 0))
 
@@ -322,7 +380,29 @@ class Device:
                 u8(0x25F, 0), text(0x176, ""), flag(0x2AFA, False), text(0x2BD, d.id), text(0x3FBC, d.shader),
             ]))
 
-        children = [nitro] + [Ref(param_objs[p.port]) for p in self.params] + drawings
+        children = ([transport] if transport is not None else []) + [nitro] + \
+            [Ref(param_objs[p.port]) for p in self.params + self.triggers] + drawings
+        for i, sp in enumerate(self.spectra):        # spectrum analyser atoms, fed by a Nitro audio output
+            name = sp[0] if isinstance(sp, (tuple, list)) else sp
+            children.append(Obj(0x73B, [obj(0x1832, editor_state(1180, 20 + 40 * i,
+                                                                 [connection(Ref(nitro), out_index[name])])),
+                                        u8(0x25F, 0)]))
+        for i, r in enumerate(self.readouts):        # settable_decimal_value_atom, fed by a value_outport
+            if not r.hidden:
+                raise NotImplementedError("only hidden readouts are supported")
+            vt = Obj(0x7B, [f64(0x124, r.min), f64(0x125, r.max), f64(0x37B, r.default), u8(0x126, 0), u8(0x127, 0),
+                            u8(0xBC6, 0), f64(0x7C4, -1.), u8(0x128, 0), flag(0x1151, False), flag(0x1152, False)])
+            children.append(Obj(0x7F5, [
+                obj(0x1832, editor_state(760, 20 + 40 * i, [connection(Ref(nitro), out_index[r.port])])),
+                u8(0x25F, 0), u8(0x260, 0), text(0x176, r.name), text(0x335, r.unit), text(0xEF2, ""),
+                obj(0x2BE, vt), flag(0x1D41, False), flag(0x1D42, False), f64(0x2C8, r.default)]))
+        # Bitwig's own oscilloscope (class 0x676), read by bo Master. Only inputs A and B may be connected:
+        # values on the other 9 (Frequency, ScaleA, ScaleB, Trigger Index/Level, Hold off, Slope, Show B,
+        # Note Trigger) crash the audio engine.
+        for i, inputs in enumerate(self.scopes):
+            assert len(inputs) == 11 and all(x is None for x in inputs[2:]), "scope: only A and B may be connected"
+            slots = [connection(Ref(nitro), out_index[n]) if n else connection(None) for n in inputs]
+            children.append(Obj(0x676, [obj(0x1832, editor_state(1320 + 200 * i, 20, slots)), u8(0x25F, 0)]))
 
         widgets = []
         image_items = []
@@ -357,11 +437,19 @@ class Device:
                 (inspector_widgets if p.inspector else widgets).extend(items)
                 continue
             if isinstance(p, Toggle):
-                widgets.append(Obj(0x6A6, [obj(0x1852, rect(*p.button)), flag(0x18A5, True), flag(0x18A6, True),
-                                           text(0x1AD3, p.tooltip), ref(0x184C, param_objs[p.port]),
-                                           text(0x1861, p.label), text(0x185F, ""), i32(0x1860, p.style), i32(0x187B, 0),
-                                           flag(0x1998, False), flag(0x1A3F, False), i32(0x1D67, 999),
-                                           i32(0x1D6A, 0)]))
+                def tog(r):
+                    return Obj(0x6A6, [obj(0x1852, rect(*r)), flag(0x18A5, True), flag(0x18A6, True),
+                                       text(0x1AD3, p.tooltip), ref(0x184C, param_objs[p.port]),
+                                       text(0x1861, p.label), text(0x185F, ""), i32(0x1860, p.style), i32(0x187B, 0),
+                                       flag(0x1998, False), flag(0x1A3F, False), i32(0x1D67, 999),
+                                       i32(0x1D6A, 0)])
+                if p.button is not None:          # button=None: a parameter without a panel button
+                    widgets.append(tog(p.button))
+                if p.inspector:
+                    ix, iy, iw, ih = p.inspector
+                    inspector_widgets += [Obj(0x693, [obj(0x1852, rect(ix, iy, iw, 4)), text(0x184B, p.inspector_label),
+                                                      u16(0x1978, 6), u8(0x1900, 1), u8(0x1901, 1)]),
+                                          tog((ix, iy + 4, iw, ih))]
                 continue
             kf = [obj(0x1852, rect(*p.knob)), flag(0x18A5, True), flag(0x18A6, True),
                   text(0x1AD3, ""), ref(0x184C, param_objs[p.port]), text(0x1861, p.label),
@@ -372,10 +460,18 @@ class Device:
                 kf.append(u16(0x1B90, self.label_color))
             if self.knob_pie_color is not None:
                 kf.append(u16(0x1B91, self.knob_pie_color))
-            widgets.append(Obj(0x697, kf))
-        for txt, r, color, align in self.labels:          # free text labels, drawn above everything
-            overlays.append(Obj(0x693, [obj(0x1852, rect(*r)), text(0x184B, txt), u16(0x1978, color),
-                                        u8(0x1900, align), u8(0x1901, 1)]))
+            (inspector_widgets if getattr(p, "inspector", False) else widgets).append(Obj(0x697, kf))
+        for t in self.triggers:          # trigger buttons, one per rect, after the controls (under the overlays)
+            for r in t.rects:
+                widgets.append(Obj(0x758, [obj(0x1852, rect(*r)), flag(0x18A5, True), flag(0x18A6, True),
+                                           text(0x1AD3, t.tooltip), ref(0x184C, param_objs[t.port]),
+                                           text(0x1861, t.label), i32(0x1A26, t.style)]))
+        for lab in self.labels:          # free text labels, drawn above everything
+            txt, r, color, align = lab[:4]   # optional 5th item: the font style (field 0x1C14): 1 bold, 5 title
+            fields = [obj(0x1852, rect(*r)), text(0x184B, txt), u16(0x1978, color), u8(0x1900, align), u8(0x1901, 1)]
+            if len(lab) > 4:
+                fields.append(u8(0x1C14, lab[4]))
+            overlays.append(Obj(0x693, fields))
         if self.images_above_controls:
             widgets += image_items
         widgets += overlays
@@ -409,20 +505,32 @@ class Device:
             # Multiband FX-4; embedded inline it shows its controls but they never reach the device
             ipanel = Obj(0x690, [text(0x1843, "Inspector"), obj(0x1844, ilayout),
                                  u16(0x1858, self.inspector_size[0]),
-                                 u8(0x1859, self.inspector_size[1]), lst(0x1885, [])])
+                                 u8(0x1859, self.inspector_size[1]), lst(0x1885, [])]
+                           + ([flag(0x28A4, False), flag(0x28A5, False)] if self.inspector_in_panels else []))
             panels.append(ipanel)
             inspector = ref(0x265C, ipanel)
 
         note_in = proxy_in(note_port(" Note out"), 0, 0)
-        device_out = proxy_out(audio_port(" Audio in (PARENT)", True), 640, 80,
-                               [connection(Ref(nitro), out_index[audio_out["name"]])])
+        out_src = connection(Ref(nitro), out_index[audio_out["name"]])
+        if self.reported_latency:
+            # processing_delay_placeholder_component (class 1437) after the Nitro module: tells Bitwig the
+            # device's output is this many samples late, and Bitwig delays the other tracks to match
+            # (delay compensation). It reports only; the delay itself is the Nitro code's. The count is in
+            # samples at the running sample rate (its unit field, 5333, is ignored: tested).
+            placeholder = Obj(0x59D, [
+                obj(0x1832, editor_state(520, 80, [out_src])), u8(0x25F, 0), u8(0x260, 0),
+                i32(0x14D3, int(self.reported_latency)), u8(0x14D5, 0),
+                flag(0x1923, False), flag(0x14D6, False), flag(0x1BF6, False), flag(0x1BF7, False)])
+            children.append(placeholder)
+            out_src = connection(Ref(placeholder), 0)
+        device_out = proxy_out(audio_port(" Audio in (PARENT)", True), 640, 80, [out_src])
 
         return Obj(0x97, [
             lst(0xAD, children), lst(0x1845, panels),
             lst(0xB1, [Ref(device_in), note_in]), lst(0xB2, [device_out]),
             uuidf(0x181, self.uuid), text(0x182, self.name), text(0x809, self.description),
             text(0x183, self.creator), text(0x186, self.category),
-            flag(0x12EF, True), flag(0x12EE, False), null(0x1832), u8(0x19A6, 0), u8(0x2B27, 11), u8(0x2B66, 1),
+            flag(0x12EF, True), flag(0x12EE, False), null(0x1832), u8(0x19A6, 0), u8(0x2B27, self.fft_order), u8(0x2B66, 1),
             null(0x1AB2), inspector, u8(0x354F, 1), f64(0x7B9, -96.), f64(0x7BA, .05), flag(0x3910, self.prevent_sleep),
             text(0x184, ""), text(0x185, self.tags), u8(0x187, 0), flag(0x188, True), rgba(0x342A, *(self.color_tint or (0, 0, 0, 0))),
             null(0x1911), maximized, null(0x29D9), null(0x29E7), null(0x2AF0), flag(0x29A7, True),
@@ -430,9 +538,14 @@ class Device:
 
     @staticmethod
     def param_obj(p, x, y) -> Obj:
+        if isinstance(p, Trigger):             # trigger_atom: feeds an event_inport<void>
+            return Obj(0xEF, [obj(0x1832, editor_state(x, y)), u8(0x25F, 0), u8(0x260, 0),
+                              text(0x2BD, p.id or p.port.upper()), text(0x176, p.label), text(0x335, "")])
         if isinstance(p, Choice):              # float_core.indexed_value_atom (as in Polarity's Normalizer)
-            items = [Obj(0x102, [u8(0x28A, i), text(0x28B, name), text(0x265F, ""), text(0x2660, ""),
-                                 flag(0x2A2B, False)]) for i, name in enumerate(p.options)]
+            # an option is a name, or (name, icon): icon = one of Bitwig's resources/icons/device/*.svg, e.g. "stereo.svg"
+            opts = [o if isinstance(o, tuple) else (o, "") for o in p.options]
+            items = [Obj(0x102, [u8(0x28A, i), text(0x28B, name), text(0x265F, icon), text(0x2660, ""),
+                                 flag(0x2A2B, False)]) for i, (name, icon) in enumerate(opts)]
             value_type = Obj(0x9B, [lst(0x189, items), u8(0x1B2E, p.default), flag(0x411B, False)])
             return Obj(0xB4, [obj(0x1832, editor_state(x, y)), u8(0x25F, 0), u8(0x260, 0),
                               text(0x2BD, p.id), text(0x176, p.label), text(0x335, p.label), flag(0x2941, False),

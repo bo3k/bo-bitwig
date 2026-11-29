@@ -79,6 +79,23 @@ Path("out/My Device.bwdevice").write_bytes(dev.build())
   `audioLow`, `audioMedium`, `audioHigh` in the order given.
 - Knob rects and the panel size are in grid units (1 unit = 4 px).
 
+### More (restored 2026-11-29)
+
+These were missing from `bwgen.py`, so bo Safety, bo LUFS, bo Spectrum and bo Scope couldn't be rebuilt. They were rewritten from the built devices and checked by rebuilding each device byte for byte (`devdiff.py A.bwdevice B.bwdevice` compares two devices object by object).
+
+- `dev.labels.append((text, rect, colour, align, font))`: optional 5th item, the font style (field `0x1C14`: 1 bold, 5 title).
+- `dev.scopes.append([a, b] + [None] * 9)`: Bitwig's oscilloscope (class `0x676`). Only inputs A and B may be connected: values on the others crash the audio engine.
+- `dev.spectra.append(("ana", None, 4.5))`: Bitwig's spectrum analyser (class `0x73B`) fed by a Nitro output; `Device(fft_order=13)` sets its FFT size (field `0x2B27`, 13 = 8192 points).
+- `Trigger(port, label, rects, tooltip=, style=)`: a trigger (`0xEF`) on an `event_inport<void>`, one button (`0x758`) per rect; style 0 BUTTON, 2 INSIDE_DISPLAY (`theme_greys.py` makes 2 borderless).
+- `Readout(port, name, rect, unit=, min=, max=, default=, hidden=True)`: a hidden decimal value (`0x7F5`) on a `value_outport`.
+- `dev.param(..., inspector=True)`: the knob in the Inspector; `Device(inspector_in_panels=True)` adds the panel flags `0x28A4`/`0x28A5`.
+- `dev.toggle(..., button=None)`: a parameter without a panel button.
+- `Device(revision=N)`: the version Patchbay Launcher shows (metadata `revision_no`).
+- `dev.reported_latency = samples`: the delay Bitwig compensates (a processing-delay placeholder after the Nitro module). It is a sample count, so its time follows the sample rate.
+- `nitroc.py` reads event ports with handler blocks and `send`.
+
+A drawing should have at least one input: every drawing in the released devices has one, and a build with an input-less drawing crashed Bitwig on start (2026-11-29; not proven to be the cause, but not worth repeating).
+
 ## Format notes
 
 - Schema names come from `bitwig.jar` (`new MVg(id, "class")`, `new WzZ("field", id)`); a

@@ -7,6 +7,8 @@ instead of four hidden readout parameters the DSP wrote every 100 ms (each write
   - two oscilloscope atoms (cloned from bo Scope's) take bm_a / bm_b and bm_c / bm_d as inputs A / B.
 
 usage: lufs_scopes.py <bo LUFS.bwdevice> <bo Scope.bwdevice> <new nitro source> <out.bwdevice>
+       lufs_scopes.py <bo LUFS.bwdevice> <bo Scope.bwdevice> - <out.bwdevice>
+         (current sources: bo_lufs.nitro already has bm_a .. bm_d, so only the oscilloscopes are added)
 """
 import hashlib
 import sys
@@ -28,7 +30,11 @@ def main(lufs_path, scope_path, nitro_path, out_path):
     root = parse_body(bytes(dev.body))
     nitro = next(o for o in walk(root) if o.cls == 0x6B9)
     assert nitro.get(0x3918) == b"\x00", "expected Nitro stored as source"
-    nitro.set(0x28B5, b"\x00" + Path(nitro_path).read_text().encode("utf-8"))
+    holder = next(o for o in walk(root) if o.get(0x3D8D, None) is not None)
+    names = [o.get_str(0x216D) for o in holder.get(0x3D8D)]
+    already = names == ["out", "ui_a", "ui_b", "bm_a", "bm_b", "bm_c", "bm_d", "m_val", "s_val", "i_val", "tp_val"]
+    if not already:
+        nitro.set(0x28B5, b"\x00" + Path(nitro_path).read_text().encode("utf-8"))
     scope_root = parse_body(bytes(BwDevice(Path(scope_path).read_bytes()).body))
     template = next(o for o in walk(scope_root) if o.cls == 0x676)
     atoms = root.get(0xAD)
@@ -42,9 +48,10 @@ def main(lufs_path, scope_path, nitro_path, out_path):
         pos = osc.get(0x1832).get(0x264)                      # where it sits in the device's editor
         pos.field(0x11).value = (1000 + 200 * n).to_bytes(len(pos.field(0x11).value), "big")
         atoms.append(osc)
+    if already:                       # built from the current source: outputs and readouts are right
+        return finish(dev, root, out_path)
     # the device graph's list of the Nitro atom's outputs (name, channels, number, kind), which Bitwig
     # wires by: it must match the code's order, or connections go to the wrong port or are dropped
-    holder = next(o for o in walk(root) if o.get(0x3D8D, None) is not None)
     outs = holder.get(0x3D8D)
     by_name = {o.get_str(0x216D): o for o in outs}
     assert [o.get_str(0x216D) for o in outs] == ["out", "ui_a", "ui_b", "m_val", "s_val", "i_val", "tp_val"], "unexpected outputs"
@@ -64,6 +71,10 @@ def main(lufs_path, scope_path, nitro_path, out_path):
                 if conn.get(0xF8) is not None:
                     f = conn.field(0xF9)
                     f.value = (int.from_bytes(f.value, "big") + READOUT_SHIFT).to_bytes(len(f.value), "big")
+    finish(dev, root, out_path)
+
+
+def finish(dev, root, out_path):
     dev.body = bytearray(write_body(root))
     dev.set_meta("revision_id", hashlib.sha1(bytes(dev.body)).hexdigest())
     Path(out_path).write_bytes(dev.to_bytes())

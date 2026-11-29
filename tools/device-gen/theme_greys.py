@@ -65,6 +65,10 @@ def main_panel(root):
 def wrap(root, ids_bases):
     sh = shaders(root)
     for sid, base in ids_bases.items():
+        if sid not in sh and sid.startswith("BO_SPECTRUM_COVER_"):
+            continue            # bo Spectrum's covers went with its hidden reset buttons (current build script)
+        if sid not in sh and sid == "BO_SPECTRUM_GRID":
+            continue            # builds before 2026-11-29 drew the face in each band drawing
         o = sh[sid]
         o.set_str(0x3FBC, themed(o.get_str(0x3FBC), base))
         print(f"  themed {sid} (base {base})")
@@ -75,7 +79,8 @@ def borderless_triggers(root):
     for o in walk(root):
         if o.cls == 0x758:                       # trigger_panel_item
             f = o.field(0x1A26)                  # style (float_core.panel_button_style)
-            assert int.from_bytes(f.value, "big") == 2, "expected INSIDE_DISPLAY"
+            if int.from_bytes(f.value, "big") != 2:   # only the hidden ones (INSIDE_DISPLAY); an ordinary
+                continue                               # BUTTON (bo Spectrum's Reset) stays as it is
             f.value = (3).to_bytes(len(f.value), "big")   # BORDERLESS_BUTTON
             n += 1
     print(f"  {n} reset triggers: style BORDERLESS_BUTTON")
@@ -122,7 +127,7 @@ PLANS = {
     "lufs": lambda r: (wrap(r, {"BO_LUFS_STRIP": P, **{f"BO_LUFS_READ_{k}": P for k in ("M", "S", "I", "TP")},
                                 **{f"BO_LUFS_BAR_{k}": STRIP for k in ("M", "S", "I", "TP")}}),
                        borderless_triggers(r)),
-    "spectrum": lambda r: (wrap(r, {**{f"BO_SPECTRUM_BARS_{i}": P for i in range(4)},
+    "spectrum": lambda r: (wrap(r, {"BO_SPECTRUM_GRID": P, **{f"BO_SPECTRUM_BARS_{i}": P for i in range(4)},
                                     **{f"BO_SPECTRUM_COVER_{i}": P for i in range(2)}}),
                            borderless_triggers(r)),
     "scope": lambda r: wrap(r, {"BO_SCOPE_GONIO": P}),
