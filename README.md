@@ -49,7 +49,7 @@ A shortcut for every Bitwig effect and instrument. You choose the keys.
 
 ## Devices
 
-![bo Scope, bo Spectrum, bo LUFS and bo Safety](devices/media/master-fx-devices.png)
+![bo Spectrum, bo Scope, bo LUFS and bo Safety](devices/media/master-fx-devices.png)
 
 | Device | Type | What it does | Download |
 |---|---|---|---|
