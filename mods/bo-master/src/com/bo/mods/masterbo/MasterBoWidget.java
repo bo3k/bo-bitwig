@@ -377,11 +377,16 @@ final class MasterBoWidget extends dve implements drv {
             double gx = Math.round(specX + eLY(3)), gy = Math.round(y + eLY(4));
             double gw = Math.round(specX + specW - eLY(3)) - gx, gh = Math.round(partH - strip - freqRow - eLY(4));
             paintSonoPicture(g, gx, gy, gw, gh);
+            // the frequency lines over it, as the spectrum's (faint: the picture stays readable)
+            for (double hz : SPEC_GRID_HZ) {
+                double x = Math.round(gx + gw * Math.log(hz / 20) / Math.log(1000));
+                rect(g, Math.min(x, gx + gw - 1), gy, 1, gh, text.cfM(specDecade(hz) ? 0.14F : 0.06F));
+            }
             // the frequencies under it
             double lastRight = -1e9;
-            for (int i = 0; i < SPEC_OCTAVES.length; i++) {
-                double x = Math.round(gx + gw * Math.log(SPEC_OCTAVES[i] / 20) / Math.log(1000));
-                String label = SPEC_OCTAVE_LABELS[i];
+            for (int i = 0; i < SPEC_LABEL_HZ.length; i++) {
+                double x = Math.round(gx + gw * Math.log(SPEC_LABEL_HZ[i] / 20) / Math.log(1000));
+                String label = SPEC_LABELS[i];
                 double lw = tiny.cfM(label).IwV();
                 double lx = Math.max(gx, Math.min(gx + gw - lw, x - lw / 2));
                 if (lx < lastRight + eLY(3)) continue;
@@ -395,10 +400,15 @@ final class MasterBoWidget extends dve implements drv {
             double gx = Math.round(specX + eLY(3) + labelW), gy = Math.round(y + eLY(4));
             double gw = Math.round(specX + specW - eLY(3)) - gx, gh = Math.round(partH - strip - eLY(6));
             paintSonoPicture(g, gx, gy, gw, gh);
+            // the frequency lines over it, as the spectrum's (faint: the picture stays readable)
+            for (double hz : SPEC_GRID_HZ) {
+                double yc = Math.round(gy + gh * (1 - Math.log(hz / 20) / Math.log(1000)));
+                rect(g, gx, Math.min(yc, gy + gh - 1), gw, 1, text.cfM(specDecade(hz) ? 0.14F : 0.06F));
+            }
             double lastTop = 1e9;
-            for (int i = 0; i < SPEC_OCTAVES.length; i++) {
-                double yc = Math.round(gy + gh * (1 - Math.log(SPEC_OCTAVES[i] / 20) / Math.log(1000)));
-                String label = SPEC_OCTAVE_LABELS[i];
+            for (int i = 0; i < SPEC_LABEL_HZ.length; i++) {
+                double yc = Math.round(gy + gh * (1 - Math.log(SPEC_LABEL_HZ[i] / 20) / Math.log(1000)));
+                String label = SPEC_LABELS[i];
                 double lw = tiny.cfM(label).IwV();
                 double base = Math.max(gy + ta, Math.min(gy + gh, yc + ta / 2));
                 if (base > lastTop - eLY(2)) continue;
@@ -752,8 +762,29 @@ final class MasterBoWidget extends dve implements drv {
         }
     }
 
-    private static final double[] SPEC_OCTAVES = {20, 40, 80, 160, 315, 630, 1250, 2500, 5000, 10000, 20000};
-    private static final String[] SPEC_OCTAVE_LABELS = {"20", "40", "80", "160", "315", "630", "1.2k", "2.5k", "5k", "10k", "20k"};
+    // the frequency scale, as on an equalizer: a line at 1 .. 9 times each decade from 20 Hz to 20 kHz (the decades
+    // 100, 1k and 10k brighter), values at 20, 50, 100, 200, 500, 1k, 2k, 5k, 10k, 20k where they have room
+    private static final double[] SPEC_GRID_HZ = specGridHz();
+    private static final double[] SPEC_LABEL_HZ = {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000};
+    private static final String[] SPEC_LABELS = {"20", "50", "100", "200", "500", "1k", "2k", "5k", "10k", "20k"};
+
+    private static double[] specGridHz() {
+        java.util.List<Double> hz = new java.util.ArrayList<>();
+        for (double decade = 10; decade <= 10000; decade *= 10)
+            for (int m = 1; m <= 9; m++) {
+                double f = m * decade;
+                if (f >= 20 && f <= 20000) hz.add(f);
+            }
+        hz.add(20000.0);
+        double[] out = new double[hz.size()];
+        for (int i = 0; i < out.length; i++) out[i] = hz.get(i);
+        return out;
+    }
+
+    /** A decade line (100 Hz, 1 kHz, 10 kHz) of the frequency scale. */
+    private static boolean specDecade(double hz) {
+        return hz == 100 || hz == 1000 || hz == 10000;
+    }
 
     private void paintSpectrum(SYo g, Hpk font, iok text, double ascent) {
         slopeHits.clear();
@@ -898,16 +929,20 @@ final class MasterBoWidget extends dve implements drv {
             double lw = tiny.cfM(label).IwV();
             g.cfM(specX + specW - eLY(3) - lw, y + ta / 2 - 1, label, text.cfM(0.8F));
         }
-        // vertical: the octaves from 20 Hz to 20 kHz that have room for their value (line and value)
+        // vertical: as on an equalizer, a line at 1 .. 9 times each decade (the decades brighter)
+        iok gridMinor = text.cfM(0.07F), gridDecade = text.cfM(0.16F);
+        for (double hz : SPEC_GRID_HZ) {
+            double x = Math.round(gx + barW * (MasterBoModel.bandOf(hz) + 0.5)); // the band (fractional) at hz
+            rect(g, x, gy, 1, gh, specDecade(hz) ? gridDecade : gridMinor);
+        }
+        // the values under it, where they have room
         double lastRight = -1e9;
-        for (int i = 0; i < SPEC_OCTAVES.length; i++) {
-            double b = MasterBoModel.bandOf(SPEC_OCTAVES[i]); // the band (fractional) at that frequency
-            double x = Math.round(gx + barW * (b + 0.5));
-            String label = SPEC_OCTAVE_LABELS[i];
+        for (int i = 0; i < SPEC_LABEL_HZ.length; i++) {
+            double x = Math.round(gx + barW * (MasterBoModel.bandOf(SPEC_LABEL_HZ[i]) + 0.5));
+            String label = SPEC_LABELS[i];
             double lw = tiny.cfM(label).IwV();
             double lx = Math.max(gx, Math.min(gx + gw - lw, x - lw / 2));
             if (lx < lastRight + eLY(3)) continue;
-            rect(g, x, gy, 1, gh, grid);
             g.cfM(lx, gy + gh + eLY(2) + ta, label, text.cfM(0.8F));
             lastRight = lx + lw;
         }

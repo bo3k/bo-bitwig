@@ -16,9 +16,22 @@ bo Master is a full-height **column of its own** between the main area and the *
 
 - **Its button** sits with the browser side's buttons in the bottom bar, set apart from them by a divider. A click shows it alone, **Cmd/Ctrl-click** adds or removes it, and **right-click** gives its scale (75% to 200%, also in **Settings > User Interface > Panel Scale**).
 - **Show bo Master** and **Add or Remove bo Master in the Split** are actions (Settings > Shortcuts, the Commander).
+- **Toggle bo Master** shows or hides it with one key, as a click on its button does. It comes with the separate mod [bo Master Toggle](../master-bo-toggle), which belongs to bo Master's files: install both. Assign the key in Settings > Shortcuts > Panel Management.
 - Drag the divider beside it for its width. In a narrow column the strip stacks: VU, header, inserts with the latency under the last one, then a separator and the fader section under it: pan, readouts, fader and meters. Drag the separator up or down to size the fader section (for example to start it level with the device panel's top); the height is kept in bo Master's settings, and a double-click on the separator goes back to the default. Made wider than it is tall, the VU, inserts and pan move to the left of the fader and meters.
 - With **Panel: Choose Sides** putting the browser on the left, bo Master moves with it. With **Panel: Separate Browser Panels**, it is one more column after Bitwig's.
 - A project saved with bo Master shown still opens in Bitwig without mods.
+
+## Files
+
+- **bo Master:** `master-bo-<version>.zip` (or `bo-master.zip`, the newest under a name that doesn't change).
+- **bo Master Toggle:** `master-bo-toggle-<version>.zip` (or `master-bo-toggle.zip`): the Toggle bo Master shortcut. A mod of its own, so it can be left out.
+- **Devices** for the meters: bo LUFS, bo Spectrum and bo Scope (`bo-master-devices.zip` holds all three).
+
+## Fixes and improvements
+
+**0.2.0-dev.3** (2026-11-29)
+- The spectrum and the spectrogram have an equalizer's frequency grid: lines at 20, 30 … 90 Hz, 100, 200 … 900 Hz, 1k … 9k, 10k and 20k, the decades (100, 1k, 10k) brighter, labelled 20, 50, 100, 200, 500, 1k, 2k, 5k, 10k, 20k. The spectrogram's lines are faint, so the picture stays readable, in both orientations.
+- New companion mod **bo Master Toggle**: a shortcut that shows or hides bo Master.
 
 ## The strip
 
