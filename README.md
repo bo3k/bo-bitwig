@@ -17,7 +17,7 @@ Mods and devices for Bitwig Studio. They run with the Patchbay mod loader (BML) 
 
 ### [bo Master](mods/bo-master)
 
-<img src="mods/bo-master/media/bo-master.png" alt="bo Master beside the Arranger, with bo Spectrum, bo Scope and bo LUFS" width="720">
+<img src="mods/bo-master/media/bo-master.png" alt="bo Master beside the Mixer, with bo Spectrum, bo Scope and bo LUFS" width="720">
 
 A demo video is on [bo Master's page](mods/bo-master).
 
