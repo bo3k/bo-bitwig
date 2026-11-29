@@ -1,0 +1,36 @@
+// BO Spectrum: the graph's face, one drawing under the four band drawings (bo_spectrum_bars.sksl), so its
+// translucent greys (the theme step) are drawn once: four side by side overlapped by a pixel where Bitwig
+// rounds their edges, and the overlap showed as darker vertical lines.
+// The analysers' grey face (47, 47, 47, as bo Master's), 0 dB at the top, 72 dB down; faint lines every 12 dB
+// and, as on an equalizer, at 20, 30 .. 90, 100, 200 .. 900, 1k, 2k .. 9k, 10k, 20k Hz (100, 1k and 10k brighter).
+// BO_SPAN: the drawing's width in bands (31 bands of BO_BAND_W units, plus what is left at the right).
+uniform float4 audioLow;
+uniform float4 audioMedium;
+uniform float4 audioHigh;
+
+half4 main(float2 fragCoord) {
+    float2 boRes = iResolution.xy;
+    float boW = boRes.x / BO_SPAN;               // one band's column
+    float3 boCol = float3(.184, .184, .184);
+    float boPxDb = boRes.y / 72.;
+    float boG = 0.;
+    for (int k = 1; k < 6; k++) {
+        float boY = floor(float(k) * 12. * boPxDb) + .5;
+        boG = max(boG, 1. - step(.6, abs(fragCoord.y - boY)));
+    }
+    float boGm = 0.;
+    for (int d = 1; d < 5; d++) {
+        for (int m = 1; m < 10; m++) {
+            float boF = float(m) * exp2(float(d) * 3.32192809);       // m * 10^d
+            float boB = 17. + 10. * log(boF / 1000.) / log(10.);
+            float boOn = step(19.9, boF) * step(boF, 20001.);
+            float boX = floor((boB + .5) * boW) + .5;
+            float boHit = boOn * (1. - step(.6, abs(fragCoord.x - boX)));
+            boG = max(boG, boHit * (m == 1 ? 0. : .62));
+            boGm = max(boGm, boHit * (m == 1 ? 1. : 0.));
+        }
+    }
+    boCol = mix(boCol, float3(.27, .27, .27), boG);
+    boCol = mix(boCol, float3(.33, .33, .33), boGm);
+    return half4(half3(boCol), 1.);
+}

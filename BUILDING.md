@@ -1,0 +1,78 @@
+# Building from source
+
+For people who want to change or rebuild the mods and devices. To just use them, take the files from the [Releases](https://github.com/bo3k/bo-bitwig/releases) page; see the [README](README.md).
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `mods/<mod>/` | A mod: `mod.json`, `build.json`, `src/` (Java), `package/` (files copied into the mod), `media/` (pictures, shipped with the mod so Patchbay's README viewer shows them). |
+| `devices/<device>/` | A device: the built `.bwdevice`, `media/`, and `source/` with its build script, Nitro DSP and SkSL drawings. |
+| `tools/mod-build/` | JDK 21 stand-ins for the BML mod kit. |
+| `tools/device-gen/` | The device generator and helpers. |
+
+## Mods
+
+Built with `tools/mod-build`:
+
+- `CompileJar` makes compile-only stubs from your installed `bitwig.jar`. The stubs and the jar stay on your machine; `.gitignore` keeps them out.
+- `Finish` rewrites the stub package and lists the `opens` a mod needs.
+- `build-mod.sh <mod folder> [framework …]` assembles the installable mod folder and a Patchbay zip (one top folder named after the mod's ID, as Add Mod… requires).
+
+bo Master compiles against Framework: Panels 0.3.0-dev.6 (`build-mod.sh mods/bo-master panel-management-framework`, with that version's `helper.jar` from Patchbay); bo Master Toggle against Framework: Actions and Menus and Framework: Panels (`build-mod.sh mods/master-bo-toggle action-menu-composition-framework panel-management-framework`); the other two mods against Framework: Actions and Menus.
+
+bo Master Toggle calls Framework: Panels' click handler for bo Master's button (`Stack.clicked`), which isn't part of the framework's API, by reflection. If a framework version changes it, the shortcut logs why and does nothing.
+
+`uses.tsv` (written by the build) lists the Bitwig names a mod uses; Patchbay translates only those to the installed Bitwig version, so a name missing from it fails when that code runs. Mods are built against Bitwig 6.1.4; Patchbay translates them to the other versions itself.
+
+### For Patchbay Launcher
+
+[Patchbay Launcher](https://github.com/arius77R/patchbay-launcher) finds the mods in this repo's releases ([its rules](https://github.com/arius77R/patchbay-launcher/blob/main/docs/PUBLISHING.md)):
+
+- Each mod is one release file `<mod-id>-<version>.zip`, as `build-mod.sh` writes it (`master-bo-0.2.0-dev.1.zip`). A changed mod gets a new version; a released file is never replaced.
+- The finished `mod.json` of each mod, copied from the build output, is at `<mod-id>/mod.json` at the top of the repo (`master-bo/`, `master-bo-toggle/`, `save-incrementally/`, `insert-device-via-shortcut/`). The source stays in `mods/`.
+- Each mod's name starts with one of the Launcher's categories (`Interface: bo Master`, `Interface: bo Master Toggle`, `Project: Save Incrementally`, `Commands: Insert Device via Shortcut`), and its frameworks are in `requires`.
+- The devices are found as the `.bwdevice` files in the repo. The Launcher takes each one's type and description from the device table in the top README (`| [name](…) | Type | What it does |`), and its picture from `previews/<name>.png`.
+
+## Devices
+
+Each device stores its DSP as Nitro source in Bitwig's own syntax, and Bitwig compiles it when it loads the device. Bitwig 6.1.7 changed the precompiled form, so a precompiled device from one version doesn't load in the other; source loads in both.
+
+Build scripts are in each device's `source/` folder: Python 3.10+, and [bitwig-nitro-tools](https://github.com/blakebratcher/bitwig-nitro-tools) installed with `pip install -e .` or named in `BITWIG_NITRO_TOOLS`.
+
+- **bo Curve:** `python build_bo_sat.py` writes `out/bo Curve.bwdevice`; then `python ../../../tools/device-gen/theme_greys.py curve "out/bo Curve.bwdevice" "../bo Curve.bwdevice"` gives the file in the repo. The Vintage skin's images are made from the renders in `satv5/` with `python make_sat_background.py satv5`.
+- **bo Safety:** `python build_bo_safety_limiter.py`, then `theme_greys.py safety`.
+- **bo Scope:** `python build_bo_scope.py`, then `theme_greys.py scope`.
+- **bo LUFS:** `python build_bo_lufs.py`, then `reset_buttons.py lufs`, `theme_greys.py lufs` and `lufs_scopes.py <in> "../../bo-scope/bo Scope.bwdevice" - <out>`, in that order.
+- **bo Spectrum:** `python build_bo_spectrum.py`, then `theme_greys.py spectrum`. Its face and grid are one drawing (`bo_spectrum_grid.sksl`) under the four band drawings (`bo_spectrum_bars.sksl`), which draw only the bars and curves: four translucent faces side by side overlapped by a pixel where Bitwig rounds their edges, which showed as dark lines.
+
+`tools/device-gen` (since 2026-11-29) has everything these scripts use: trigger buttons, value readouts, Bitwig's scope and spectrum displays, label fonts, Inspector controls, the FFT size, the device's `revision`. With it, each script above rebuilds the `.bwdevice` in the repo byte for byte (checked for bo Curve, bo Safety, bo Scope and bo LUFS; bo Spectrum 1.1 is a new build).
+
+A device's `revision` (metadata `revision_no`) is its version for Patchbay Launcher: raise it with each released change (bo Curve 1.1 and bo Spectrum 1.1 are revision 2).
+
+### bo LUFS's values for bo Master
+
+`tools/device-gen/lufs_scopes.py` gives bo LUFS two of Bitwig's oscilloscopes, fed by four audio outputs of its DSP (M and S, I and TP), which bo Master reads. It used to pass them through hidden readout parameters, but a value the DSP sends to a parameter is an undoable change in Bitwig, ten a second. Run it after `theme_greys.py`; the `.bwdevice` in the repo has both.
+
+### Reset buttons
+
+No Bitwig button style draws nothing, and a hidden button takes no clicks (`tools/device-gen` has no test for it; it was checked in Bitwig with a test device). `reset_buttons.py lufs|spectrum <in> <out>` keeps bo LUFS's reset buttons only under its readouts, whose dark boxes cover them, and gives bo Spectrum an ordinary Reset button. `spectrum_layout.py <in> <new nitro> <out>` then lays out bo Spectrum's bottom rows (Hold label with Off, Plot / 1/3 Oct. under Stereo / M/S, a square Reset at the right) and changes its DSP to match.
+
+### Theme greys
+
+`tools/device-gen/theme_greys.py <device> <in> <out>` makes a built device's greys follow Bitwig's theme (`lufs`, `spectrum`, `scope`, `safety`, `curve`, `magnetic`). A drawing can't read the theme, so each grey is drawn as black or white over what Bitwig draws under it; in the default theme it looks exactly as before. bo Curve's Bitwig skin gets its own themed graph. Run it on a fresh build; the `.bwdevice` files in the repo are already patched.
+
+## Releases
+
+Each release holds everything, in two forms:
+
+- **For Patchbay Launcher:** each mod as `<mod-id>-<version>.zip` (above).
+- **For the download links in the READMEs** (`releases/latest/download/<file>`), the same files under names that never change: `bo-master.zip`, `master-bo-toggle.zip`, `save-incrementally.zip`, `insert-device-via-shortcut.zip`, `bo-Curve.bwdevice`, `bo-Safety.bwdevice`, `bo-LUFS.bwdevice`, `bo-Spectrum.bwdevice`, `bo-Scope.bwdevice`, `bo-devices.zip` (all five, with their real names) and `bo-master-devices.zip` (bo LUFS, bo Spectrum and bo Scope).
+
+A release must not be marked as a pre-release, or `latest` skips it.
+
+## Not in this repo
+
+- Bitwig's files: `bitwig.jar`, stubs or classes made from it, and Bitwig's own resources.
+- Patchbay (BML), its frameworks and other people's mods.
+- bo Magnetic.

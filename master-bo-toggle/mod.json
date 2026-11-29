@@ -1,0 +1,49 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "master-bo-toggle",
+    "name": "Interface: bo Master Toggle",
+    "area": "Interface",
+    "version": "0.1.0-dev.1",
+    "author": "Bo",
+    "description": "A shortcut, with no key of its own, that shows or hides the bo Master panel, as a click on its button does. Assign the key in Settings > Shortcuts > Panel Management > Toggle bo Master.",
+    "homepage": "https://github.com/bo3k/bo-bitwig/tree/main/mods/master-bo-toggle",
+    "documentation": "readme"
+  },
+  "built_against": {
+    "bitwig_version": "6.1.4",
+    "platform": "windows",
+    "architecture": "x64"
+  },
+  "targets": {},
+  "hooks": [],
+  "requires": [
+    {
+      "id": "action-menu-composition-framework",
+      "min_version": "0.7.0-dev.1"
+    },
+    {
+      "id": "panel-management-framework",
+      "min_version": "0.3.0-dev.6"
+    },
+    {
+      "id": "master-bo",
+      "min_version": "0.2.0-dev.2"
+    }
+  ],
+  "resources": {
+    "readme": {
+      "kind": "file",
+      "path": "README.md",
+      "media_type": "text/markdown"
+    }
+  },
+  "registrations": [
+    {
+      "id": "actions",
+      "consumer": "action-menu-composition-framework",
+      "descriptor": "actions.properties",
+      "jar": "helper.jar"
+    }
+  ]
+}
