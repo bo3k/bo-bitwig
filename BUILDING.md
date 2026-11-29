@@ -41,7 +41,12 @@ Each device stores its DSP as Nitro source in Bitwig's own syntax, and Bitwig co
 Build scripts are in each device's `source/` folder: Python 3.10+, and [bitwig-nitro-tools](https://github.com/blakebratcher/bitwig-nitro-tools) installed with `pip install -e .` or named in `BITWIG_NITRO_TOOLS`.
 
 - **bo Curve:** `python build_bo_sat.py` writes `out/bo Curve.bwdevice`; then `python ../../../tools/device-gen/theme_greys.py curve "out/bo Curve.bwdevice" "../bo Curve.bwdevice"` gives the file in the repo. The Vintage skin's images are made from the renders in `satv5/` with `python make_sat_background.py satv5`.
-- **bo Safety, bo LUFS, bo Spectrum, bo Scope:** their scripts need a newer generator than `tools/device-gen/bwgen.py` (trigger buttons, value readouts, Bitwig's scope and spectrum displays). It isn't in the repo yet; the `.bwdevice` files are the current builds.
+- **bo Safety:** `python build_bo_safety_limiter.py`, then `theme_greys.py safety`.
+- **bo Scope:** `python build_bo_scope.py`, then `theme_greys.py scope`.
+- **bo LUFS:** `python build_bo_lufs.py`, then `reset_buttons.py lufs`, `theme_greys.py lufs` and `lufs_scopes.py <in> "../../bo-scope/bo Scope.bwdevice" - <out>`, in that order.
+- **bo Spectrum:** `python build_bo_spectrum.py`, then `theme_greys.py spectrum`. Its face and grid are one drawing (`bo_spectrum_grid.sksl`) under the four band drawings (`bo_spectrum_bars.sksl`), which draw only the bars and curves: four translucent faces side by side overlapped by a pixel where Bitwig rounds their edges, which showed as dark lines.
+
+`tools/device-gen` (since 2026-11-29) has everything these scripts use: trigger buttons, value readouts, Bitwig's scope and spectrum displays, label fonts, Inspector controls, the FFT size, the device's `revision`. With it, each script above rebuilds the `.bwdevice` in the repo byte for byte (checked for bo Curve, bo Safety, bo Scope and bo LUFS; bo Spectrum 1.1 is a new build).
 
 A device's `revision` (metadata `revision_no`) is its version for Patchbay Launcher: raise it with each released change (bo Curve 1.1 and bo Spectrum 1.1 are revision 2).
 
