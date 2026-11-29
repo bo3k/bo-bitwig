@@ -23,9 +23,13 @@ GX, GY, BAND_W, GH = 1, 1, 2.5, 34       # the graph: 2.5 grid units (10 px) per
 GROUPS = [(0, 8), (8, 8), (16, 8), (24, 7)]   # first band, bands: one drawing each (whole grid units wide)
 
 
-def bars_shader(first, count):
+def bars_shader(first, count, span):
     s = (HERE / "spectrum" / "bo_spectrum_bars.sksl").read_text()
-    return s.replace("BO_FIRST", f"{first}.").replace("BO_COUNT", f"{count}.")
+    return s.replace("BO_FIRST", f"{first}.").replace("BO_COUNT", f"{count}.").replace("BO_SPAN", f"{span:g}")
+
+
+def grid_shader(span):
+    return (HERE / "spectrum" / "bo_spectrum_grid.sksl").read_text().replace("BO_SPAN", f"{span:g}")
 
 
 def band_of(hz):
@@ -43,23 +47,27 @@ def bo_spectrum() -> Device:
         tags="spectrum analyser analyzer fft meter master third octave",
         panel_size=(GX + graph_w + 8, 53),
         prevent_sleep=True,
+        revision=2,     # 1.1 (29 Nov 2026): the EQ-style frequency grid, no dark lines at the drawings' seams
         fft_order=13,   # HUGE: 8192-point FFT at 48 kHz (5.9 Hz bins), so the low third-octave bands get their own bins
     )
     dev.spectra.append(("ana", None, 4.5))     # the stereo signal, for Master Bo
     dev.spectra.append(("ana_m", None, 4.5))   # mid, for Master Bo's M/S mode
     dev.spectra.append(("ana_s", None, 4.5))   # side
+    # the face and grid: one drawing under the whole graph (drawn first), so its translucent greys are drawn once
+    # fed like the others (its shader ignores it): a drawing with no input at all is untested in Bitwig
+    dev.display(grid_shader(graph_w / BAND_W), rect=(GX, GY, graph_w, GH), inputs=["sp0"], id="BO_SPECTRUM_GRID")
     for g, (first, count) in enumerate(GROUPS):
         ins = [f"sp{3 * g}", f"sp{3 * g + 1}", f"sp{3 * g + 2}"]
         x0, x1 = round(GX + first * BAND_W), round(GX + (first + count) * BAND_W + (0.5 if g == 3 else 0))
-        dev.display(bars_shader(first, count), rect=(x0, GY, x1 - x0, GH), inputs=ins,
+        dev.display(bars_shader(first, count, (x1 - x0) / BAND_W), rect=(x0, GY, x1 - x0, GH), inputs=ins,
                     id=f"BO_SPECTRUM_BARS_{g}")
     # the dB scale at the right, every 12 dB (as Master Bo's)
     for db in range(0, -73, -12):
         y = GY + GH * (-db) / 72
         dev.labels.append((str(db), (GX + graph_w, max(0, round(y) - 2), 7, 4), 6, 1, FONT_BOLD))
-    # the octaves under the graph
-    for hz, text in ((20, "20"), (40, "40"), (80, "80"), (160, "160"), (315, "315"), (630, "630"), (1250, "1.2k"),
-                     (2500, "2.5k"), (5000, "5k"), (10000, "10k"), (20000, "20k")):
+    # the frequencies under the graph, as on an equalizer (lines at every 1 .. 9 of each decade, drawn by the shader)
+    for hz, text in ((20, "20"), (50, "50"), (100, "100"), (200, "200"), (500, "500"), (1000, "1k"),
+                     (2000, "2k"), (5000, "5k"), (10000, "10k"), (20000, "20k")):
         x = GX + (band_of(hz) + 0.5) * BAND_W
         dev.labels.append((text, (max(0, round(x) - 3), GY + GH, 6, 4), 6, 1, FONT_BOLD))
     row1, row2 = GY + GH + 6, GY + GH + 12

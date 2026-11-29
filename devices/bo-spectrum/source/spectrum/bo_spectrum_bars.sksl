@@ -1,6 +1,7 @@
-// BO Spectrum: one part of the panel's graph (the build sets BO_FIRST, its first band, and BO_COUNT):
-// on the analysers' grey face (47, 47, 47, as Master Bo's), 0 dB at the top, 72 dB down; faint lines every 12 dB and at the octaves
-// 20, 40, 80 .. 20k Hz.
+// BO Spectrum: one part of the panel's graph (the build sets BO_FIRST, its first band, BO_COUNT, its bands, and
+// BO_SPAN, its width in bands). It draws only the bars or curves and is transparent elsewhere: the face and
+// its grid are one drawing underneath (bo_spectrum_grid.sksl). The grid is still worked out here, so the
+// Plot's fill shows it as before.
 //   Bars: each band's column cut into a bar (about 3/4) and a gap, pixel-snapped, all the same width.
 //   Plot: a smooth curve through the bands' centres, filled below; it runs on into the
 //         next drawing with the neighbouring bands (slot 0: the band before, slot BO_COUNT + 1: after).
@@ -64,7 +65,7 @@ float boCurve(float boU, float k, float boSlope, float boH) {
 
 half4 main(float2 fragCoord) {
     float2 boRes = iResolution.xy;
-    float boW = boRes.x / BO_COUNT;              // one band's column
+    float boW = boRes.x / BO_SPAN;               // one band's column (the last drawing has a little room left over)
     float3 boCol = float3(.184, .184, .184);
     float3 boOrange = float3(1., .529, .075);
     float3 boBlue = float3(.275, .588, 1.);
@@ -81,12 +82,22 @@ half4 main(float2 fragCoord) {
         float boY = floor(float(k) * 12. * boPxDb) + .5;
         boG = max(boG, 1. - step(.6, abs(fragCoord.y - boY)));
     }
-    for (int k = 0; k < 11; k++) {
-        float boB = 17. + 10. * log(20. * exp2(float(k)) / 1000.) / log(10.);
-        float boX = floor((boB - BO_FIRST + .5) * boW) + .5;
-        boG = max(boG, 1. - step(.6, abs(fragCoord.x - boX)));
+    // the frequencies: 1 .. 9 times each decade from 20 Hz to 20 kHz; the decades (100, 1k, 10k) brighter
+    float boGm = 0.;
+    for (int d = 1; d < 5; d++) {
+        for (int m = 1; m < 10; m++) {
+            float boF = float(m) * exp2(float(d) * 3.32192809);       // m * 10^d
+            float boB = 17. + 10. * log(boF / 1000.) / log(10.);
+            float boOn = step(19.9, boF) * step(boF, 20001.);
+            float boX = floor((boB - BO_FIRST + .5) * boW) + .5;
+            float boHit = boOn * (1. - step(.6, abs(fragCoord.x - boX)));
+            boG = max(boG, boHit * (m == 1 ? 0. : .62));
+            boGm = max(boGm, boHit * (m == 1 ? 1. : 0.));
+        }
     }
     boCol = mix(boCol, float3(.27, .27, .27), boG);
+    boCol = mix(boCol, float3(.33, .33, .33), boGm);
+    float3 boFace = boCol;                       // what the grid drawing shows here
     if (boOff < .5) {
         if (boPlot < .5) {
             float boI = floor(fragCoord.x / boW);
@@ -124,5 +135,7 @@ half4 main(float2 fragCoord) {
             boCol = mix(boCol, float3(1., .86, .7), .8 * boLineC * step(boYc, boH));
         }
     }
+    float3 boDiff = abs(boCol - boFace);
+    if (max(boDiff.r, max(boDiff.g, boDiff.b)) < .001) return half4(0.);   // nothing drawn: the face shows
     return half4(half3(boCol), 1.);
 }
