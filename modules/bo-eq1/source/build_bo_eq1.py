@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 # the device generator: tools/device-gen of the bo-bitwig repo (this file is in modules/bo-eq1/source)
 TOOLS = next(d / "tools" / "device-gen" for d in HERE.parents if (d / "tools" / "device-gen" / "bwgen.py").is_file())
 sys.path.insert(0, str(TOOLS))
+from gridmod import colour_fill  # noqa: E402  (the module's colour behind the display)
 
 import bwobj  # noqa: E402
 from bwobj import Obj, Ref, Field, encode_str  # noqa: E402
@@ -37,7 +38,7 @@ CREATOR = "bo"
 DESCRIPTION = "One EQ band: low shelf, bell, high shelf or tilt. Minimum phase, no latency."
 KEYWORDS = "eq equalizer bell shelf tilt filter tone"
 SORT_ORDER = 0
-REVISION = 7
+REVISION = 9
 PANEL = (71, 53)                                # 4 x 3 Grid cells (18 units each, 1-unit gutter)
 DOC_VERSION, BODY_OFFSET = 0x00CA, 0x16ED
 
@@ -247,7 +248,8 @@ def build() -> bytes:
         knob_item(freq, (14, 7, 17, 11), K_HUGE, S_LIGHTEST), freq_lab,
         knob_item(gain, (36, 8, 11, 11), K_LARGE, S_LIGHTEST), gain_lab,
         knob_item(q, (52, 8, 11, 11), K_LARGE, S_LIGHTEST), q_lab,
-        display_item(curve, (14, 26, 52, 17)),
+        # the display: 51 x 17 = three 17-unit squares of the module's colour behind it (see the shader)
+        *colour_fill((14, 26, 51, 17)), display_item(curve, (14, 26, 51, 17)),
         chooser(etype, (14, 46, 52, 5), "EQ type"),
         port_item(jack_out, "Signal Out", (W - 5, 6, 5, 5)),
     ]

@@ -5,3 +5,4 @@ Modules for Bitwig's Grid (Poly Grid, FX Grid, Note Grid). Put the `.bwmodule` f
 | Module | Category | What it does | Download |
 |---|---|---|---|
 | [bo EQ1](bo-eq1) **(beta)** | Filter | One EQ band: low shelf, bell, high shelf or tilt, with a curve display | [bo EQ1.bwmodule](https://github.com/bo3k/bo-bitwig/raw/main/modules/bo-eq1/bo%20EQ1.bwmodule) |
+| [bo Comp](bo-comp) **(beta)** | Level | VCA bus compressor in the manner of the SSL bus compressor, with a transfer curve and gain-reduction meter | [bo Comp.bwmodule](https://github.com/bo3k/bo-bitwig/raw/main/modules/bo-comp/bo%20Comp.bwmodule) |

@@ -68,6 +68,7 @@ A shortcut for every Bitwig effect and instrument. You choose the keys.
 | Module | Category | What it does | Download |
 |---|---|---|---|
 | [bo EQ1](modules/bo-eq1) **(beta)** | Filter | One EQ band for the Grid: low shelf, bell, high shelf or tilt, with a curve display. Minimum phase, no latency | [bo EQ1.bwmodule](https://github.com/bo3k/bo-bitwig/raw/main/modules/bo-eq1/bo%20EQ1.bwmodule) |
+| [bo Comp](modules/bo-comp) **(beta)** | Level | VCA bus compressor for the Grid in the manner of the SSL bus compressor, with a transfer curve and gain-reduction meter. No latency | [bo Comp.bwmodule](https://github.com/bo3k/bo-bitwig/raw/main/modules/bo-comp/bo%20Comp.bwmodule) |
 
 ## Install
 

@@ -3,12 +3,16 @@
 // audioMedium: x = Grid rate (Hz)
 // The analog prototype is evaluated at the bilinear-warped frequency tan(pi f / rate) / tan(pi fc / rate),
 // which is exactly the response of the trapezoidal SVF in the DSP (checked to 1e-11 dB).
+// Colour: a drawing cannot read the module's colour, so it comes from a panel item behind this drawing
+// (Bitwig's blockade.svg coloured INHERIT). The drawing is opaque dark and lets that colour through where the
+// curve and its fill are: alpha = 1 - colour coverage.
 uniform float4 audioLow;
 uniform float4 audioMedium;
 uniform float4 audioHigh;
 
 const float PI = 3.14159265;
 const float RANGE_DB = 27.;
+const float DARK = .102;          // 26/255: the grey behind the native Spectrum and Delay displays
 
 float responseDb(float f) {
     float rate = max(audioMedium.x, 8000.);
@@ -61,7 +65,8 @@ half4 main(float2 p) {
     float x100 = xOfHz(100., size.x); float x1k = xOfHz(1000., size.x); float x10k = xOfHz(10000., size.x);
     grid = max(grid, (abs(p.x - x100) < .5 || abs(p.x - x1k) < .5 || abs(p.x - x10k) < .5) ? .05 : 0.);
 
-    float white = max(max(line, fill), grid);
-    float bg = .22;
-    return half4(white, white, white, white + bg * (1. - white));
+    float colA = max(line, fill);                 // curve and fill: the module's colour shows through
+    float face = DARK + (1. - DARK) * grid;       // grid: white over the dark face
+    float a = 1. - colA;
+    return half4(face * a, face * a, face * a, a);
 }

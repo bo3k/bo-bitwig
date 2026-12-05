@@ -16,7 +16,7 @@ One EQ band for Bitwig's Grid (Poly Grid, FX Grid, Note Grid): low shelf, bell, 
 | Frequency In + amount | | The orange jack: modulates Frequency (amount ±1, as Bitwig's filters) |
 | Key Tracking | 0 – 200 %, 100 % default | How far Frequency follows the pitch of the notes played |
 
-Every control can also be modulated by Bitwig's modulators.
+Every control can also be modulated by Bitwig's modulators. The curve takes the module's colour from the Inspector.
 
 ## How it works
 

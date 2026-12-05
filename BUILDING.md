@@ -67,7 +67,7 @@ No Bitwig button style draws nothing, and a hidden button takes no clicks (`tool
 
 A Grid module (`.bwmodule`) is built like a device, with the same generator and the same Nitro and SkSL; Bitwig loads it from the device folders and lists it in the Grid's module browser. It differs from a device in:
 
-- **The file:** document type `application/bitwig-module`, header document version 202 (`00ca`, a device's is 207), `device_id` `module:<uuid>`, `sort_order` a byte, and a Grid module category in `device_category` (a device category such as "Mix" crashes Bitwig's library indexer).
+- **The file:** document type `application/bitwig-module`, header document version 202 (`00ca`, a device's is 207), `device_id` `module:<uuid>` (without the `module:` prefix Bitwig's library indexer takes the file for a device and crashes), `sort_order` a byte, and one of the Grid's categories in `device_category` (I/O, Display, Phase, Data, Oscillator, Random, LFO, Envelope, Filter, Shaper, Delay/FX, Mix, Level, Pitch, Math, Logic).
 - **The jacks:** `audio_destination_atom` (an input) and `audio_source_atom` (an output), channel count 6; drawn by port items on the panel's edges, an input's `related_attenuator` being the knob beside it.
 - **Audio:** a Grid port carries four stereo frames per call, `f32<2>[4]`; the Grid's rate is `4 * EC.samplerate`.
 - **Key tracking:** a device-input proxy (`PITCH_IN`) whose `amount_control` is the Key Tracking knob, as in Bitwig's SVF.

@@ -1,0 +1,24 @@
+// bo Comp: the gain-reduction meter, 0 to -20 dB, growing down from the top, marks every 4 dB.
+// audioMedium: y = gain reduction (dB)
+// Colour: as bo_comp_display.sksl, the module's colour shows through where the bar is.
+uniform float4 audioLow;
+uniform float4 audioMedium;
+uniform float4 audioHigh;
+
+const float GR_MAX = 20.;
+const float DARK = .102;          // 26/255: the grey behind the native Spectrum and Delay displays
+
+half4 main(float2 p) {
+    float2 size = max(iResolution.xy, float2(1.));
+    float g = clamp(audioMedium.y, 0., GR_MAX) / GR_MAX * size.y;
+    float colA = clamp(g - p.y + .5, 0., 1.) * .9;   // the bar, its edge antialiased
+    float greyA = 0.;
+    for (int i = 1; i < 5; i++) {                    // marks every 4 dB
+        float my = float(i) * 4. / GR_MAX * size.y;
+        greyA = (abs(p.y - my) < .5) ? .3 : greyA;
+    }
+    colA = greyA > 0. ? colA * .5 : colA;
+    float face = DARK + (1. - DARK) * greyA;
+    float a = 1. - colA;
+    return half4(face * a, face * a, face * a, a);
+}
