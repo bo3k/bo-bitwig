@@ -1,0 +1,67 @@
+// bo EQ1 display: the band's magnitude response, 20 Hz - 20 kHz, +-27 dB.
+// audioLow:    frequency (Hz), gain (dB), Q, type (0 low shelf, 1 bell, 2 high shelf, 3 tilt)
+// audioMedium: x = Grid rate (Hz)
+// The analog prototype is evaluated at the bilinear-warped frequency tan(pi f / rate) / tan(pi fc / rate),
+// which is exactly the response of the trapezoidal SVF in the DSP (checked to 1e-11 dB).
+uniform float4 audioLow;
+uniform float4 audioMedium;
+uniform float4 audioHigh;
+
+const float PI = 3.14159265;
+const float RANGE_DB = 27.;
+
+float responseDb(float f) {
+    float rate = max(audioMedium.x, 8000.);
+    float fc = clamp(audioLow.x, 1., .49 * rate);
+    float q = max(audioLow.z, .01);
+    float t = audioLow.w;
+    float a = pow(10., audioLow.y / 40.);
+    float sa = sqrt(a);
+    float w = tan(PI * min(f, .49 * rate) / rate) / tan(PI * fc / rate);
+    float w2 = w * w;
+    // H(s) = (n2 s^2 + n1 s + n0) / (d2 s^2 + d1 s + d0), s = jw
+    float n2 = 1.; float n1 = a / q; float n0 = 1.;
+    float d2 = 1.; float d1 = 1. / (a * q); float d0 = 1.;
+    if (t < .5) {            // low shelf
+        n2 = a; n1 = a * sa / q; n0 = a * a; d2 = a; d1 = sa / q; d0 = 1.;
+    } else if (t > 2.5) {    // tilt: high shelf of the full gain, scaled by 1/A
+        n2 = a; n1 = sa / q; n0 = 1.; d2 = 1.; d1 = sa / q; d0 = a;
+    } else if (t > 1.5) {    // high shelf
+        n2 = a * a; n1 = a * sa / q; n0 = a; d2 = 1.; d1 = sa / q; d0 = a;
+    }
+    float nr = n0 - n2 * w2; float ni = n1 * w;
+    float dr = d0 - d2 * w2; float di = d1 * w;
+    float ratio = max(nr * nr + ni * ni, 1e-20) / max(dr * dr + di * di, 1e-20);
+    return 4.3429448 * log(ratio);   // 10 log10
+}
+
+float yOf(float db, float h) {
+    return h * .5 - clamp(db, -RANGE_DB * 1.2, RANGE_DB * 1.2) / RANGE_DB * h * .5;
+}
+
+float xOfHz(float f, float w) {
+    return w * log(f / 20.) / log(1000.);
+}
+
+half4 main(float2 p) {
+    float2 size = max(iResolution.xy, float2(1.));
+    float fx = 20. * pow(1000., p.x / size.x);
+    float fx2 = 20. * pow(1000., (p.x + 1.) / size.x);
+    float yc = yOf(responseDb(fx), size.y);
+    float slope = yOf(responseDb(fx2), size.y) - yc;
+    float dist = abs(p.y - yc) / sqrt(1. + slope * slope);
+    float line = clamp(1.25 - dist, 0., 1.) * .9;
+
+    float zero = size.y * .5;
+    float fill = ((p.y > yc && p.y < zero) || (p.y < yc && p.y > zero)) ? .10 : 0.;
+
+    float grid = abs(p.y - zero) < .5 ? .12 : 0.;
+    float y12 = size.y * .5 * 12. / RANGE_DB;
+    grid = max(grid, (abs(p.y - (zero - y12)) < .5 || abs(p.y - (zero + y12)) < .5) ? .05 : 0.);
+    float x100 = xOfHz(100., size.x); float x1k = xOfHz(1000., size.x); float x10k = xOfHz(10000., size.x);
+    grid = max(grid, (abs(p.x - x100) < .5 || abs(p.x - x1k) < .5 || abs(p.x - x10k) < .5) ? .05 : 0.);
+
+    float white = max(max(line, fill), grid);
+    float bg = .22;
+    return half4(white, white, white, white + bg * (1. - white));
+}

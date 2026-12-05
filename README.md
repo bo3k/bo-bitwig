@@ -1,6 +1,6 @@
 # bo-bitwig
 
-Mods and devices for Bitwig Studio. They run with the Patchbay mod loader (BML) on Bitwig 6.1.4 and 6.1.7 for Windows.
+Mods, devices and Grid modules for Bitwig Studio. They run with the Patchbay mod loader (BML) on Bitwig 6.1.4 and 6.1.7 for Windows.
 
 <table>
   <tr>
@@ -63,6 +63,12 @@ A shortcut for every Bitwig effect and instrument. You choose the keys.
 
 **All five in one:** [bo-devices.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-devices.zip) · ** Three bo Master meter devices** (LUFS, Spectrum, Scope): [bo-master-devices.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master-devices.zip)
 
+## Grid modules
+
+| Module | Category | What it does | Download |
+|---|---|---|---|
+| [bo EQ1](modules/bo-eq1) **(beta)** | Filter | One EQ band for the Grid: low shelf, bell, high shelf or tilt, with a curve display. Minimum phase, no latency | [bo EQ1.bwmodule](https://github.com/bo3k/bo-bitwig/raw/main/modules/bo-eq1/bo%20EQ1.bwmodule) |
+
 ## Install
 
 **With [Patchbay Launcher](https://github.com/arius77R/patchbay-launcher):** in Sources → Mods → **+ Add**, type `bo3k/bo-bitwig` and click **Check**. The mods then show in its Mods tab, the devices in its Devices tab.
@@ -72,6 +78,7 @@ A shortcut for every Bitwig effect and instrument. You choose the keys.
 1. **Patchbay (BML)** 0.36.0-dev.17 or later, with **Framework: Panels 0.3.0-dev.6** or later for bo Master. Until a Patchbay release includes that version, take `panel-management-framework-0.3.0-dev.6.zip` from [Patchbay's 0.36.0-dev.17 release](https://github.com/shaboogen-dev/Patchbay/releases) and add it with **Add Mod…**; it replaces the Panels already there.
 2. **Mods:** on Patchbay's Mods page, click **Add Mod…** (or drop the zips on its window), then tick the mods.
 3. **Devices:** put the `.bwdevice` files in a folder and add that folder under **Tools > Device Folders** in Patchbay.
+4. **Grid modules:** put the `.bwmodule` files in the same folder and restart Bitwig; they show in the Grid's module browser.
 
 All downloads are also on the [Releases](https://github.com/bo3k/bo-bitwig/releases) page.
 

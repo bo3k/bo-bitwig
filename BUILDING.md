@@ -8,6 +8,7 @@ For people who want to change or rebuild the mods and devices. To just use them,
 |---|---|
 | `mods/<mod>/` | A mod: `mod.json`, `build.json`, `src/` (Java), `package/` (files copied into the mod), `media/` (pictures, shipped with the mod so Patchbay's README viewer shows them). |
 | `devices/<device>/` | A device: the built `.bwdevice`, `media/`, and `source/` with its build script, Nitro DSP and SkSL drawings. |
+| `modules/<module>/` | A Grid module: the built `.bwmodule` and `source/` with its build script, Nitro DSP, SkSL display and a numpy reference of the DSP. |
 | `tools/mod-build/` | JDK 21 stand-ins for the BML mod kit. |
 | `tools/device-gen/` | The device generator and helpers. |
 
@@ -61,6 +62,18 @@ No Bitwig button style draws nothing, and a hidden button takes no clicks (`tool
 ### Theme greys
 
 `tools/device-gen/theme_greys.py <device> <in> <out>` makes a built device's greys follow Bitwig's theme (`lufs`, `spectrum`, `scope`, `safety`, `curve`, `magnetic`). A drawing can't read the theme, so each grey is drawn as black or white over what Bitwig draws under it; in the default theme it looks exactly as before. bo Curve's Bitwig skin gets its own themed graph. Run it on a fresh build; the `.bwdevice` files in the repo are already patched.
+
+## Grid modules
+
+A Grid module (`.bwmodule`) is built like a device, with the same generator and the same Nitro and SkSL; Bitwig loads it from the device folders and lists it in the Grid's module browser. It differs from a device in:
+
+- **The file:** document type `application/bitwig-module`, header document version 202 (`00ca`, a device's is 207), `device_id` `module:<uuid>`, `sort_order` a byte, and a Grid module category in `device_category` (a device category such as "Mix" crashes Bitwig's library indexer).
+- **The jacks:** `audio_destination_atom` (an input) and `audio_source_atom` (an output), channel count 6; drawn by port items on the panel's edges, an input's `related_attenuator` being the knob beside it.
+- **Audio:** a Grid port carries four stereo frames per call, `f32<2>[4]`; the Grid's rate is `4 * EC.samplerate`.
+- **Key tracking:** a device-input proxy (`PITCH_IN`) whose `amount_control` is the Key Tracking knob, as in Bitwig's SVF.
+- **Panel expressions** (`DEVICE_NAME`, `<PARAM>_display`, `<JACK>_connected`, `KEYTRACK`) set the title, value readouts, enabled knobs and icons, as Bitwig's modules do.
+
+- **bo EQ1:** `python build_bo_eq1.py` in `modules/bo-eq1/source` writes `out/bo EQ1.bwmodule`, which is the repo's `bo EQ1.bwmodule` byte for byte. `python reference.py` checks the DSP and the display.
 
 ## Releases
 
