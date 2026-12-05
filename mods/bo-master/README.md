@@ -29,6 +29,11 @@ bo Master is a full-height **column of its own** between the main area and the *
 
 ## Fixes and improvements
 
+**0.3.0-beta.1** (2026-12-05, beta)
+- **Stereo Tree**, a second mode of the goniometer: the stereo picture per frequency (pan line and width band). Needs bo Scope revision 3.
+- The goniometer's mode and bo Scope's Mode buttons are one setting.
+- **Readout** on hover over the spectrum, the spectrogram and the Stereo Tree: frequency, note and level.
+
 **0.2.0-dev.3** (2026-11-29)
 - The spectrum and the spectrogram have an equalizer's frequency grid: lines at 20, 30 … 90 Hz, 100, 200 … 900 Hz, 1k … 9k, 10k and 20k, the decades (100, 1k, 10k) brighter, labelled 20, 50, 100, 200, 500, 1k, 2k, 5k, 10k, 20k. The spectrogram's lines are faint, so the picture stays readable, in both orientations.
 - New companion mod **bo Master Toggle**: a shortcut that shows or hides bo Master.
@@ -43,6 +48,12 @@ bo Master is a full-height **column of its own** between the main area and the *
 - **Spectrogram:** with **bo Spectrum** on a track, the master's spectrum over time, between the spectrum and the goniometer: 20 Hz to 20 kHz from left to right, the newest sound at the top. It uses bo Spectrum's stereo signal and stands still while the audio engine is off.
   - Its strip: **Slope** (0, 3 or 4.5 dB per octave, apart from the spectrum's), **Speed** (1x to 8x: 15 to 120 rows a second; between rows each frequency keeps its highest level) and the colours: **Orange** (from the strip's grey through Bitwig's orange to white, the default), **B/W** and **Magma** (matplotlib's colour map of that name). **Down** / **Left** chooses its orientation: the newest sound at the top, scrolling down, with the frequencies across; or at the right, scrolling left, with the frequencies upwards. Click a value for the next one; the choices are kept.
   - A click on the picture folds it to a bar; a click on the bar opens it again.
+- **Goniometer / Stereo Tree:** with **bo Scope** on a track. Click **Gonio** / **Tree** at the left of its strip to switch. The choice is kept, and it is the same setting as bo Scope's own Mode buttons: a change on either side shows on the other.
+  - **Gonio:** L and R as a cloud of points, mid up and side across, with the correlation (-1 .. +1) on the strip.
+  - **Tree:** the stereo picture per frequency, from bo Scope's own spectrum analysers (bo Scope revision 3 or later). Frequency goes up (20 Hz at the bottom, 20 kHz at the top), the pan across (L, C, R). A line runs up the centre; each frequency pulls it to where it sits between L and R (its equal-power pan, from the levels of L and R there), and a filled band shows how wide it is (from the L/R correlation: mono or panned material is a thin line, uncorrelated stereo spreads to about 70 % of each side). Values are averaged over about 250 ms and across about a sixth of an octave.
+  - Only what stands out counts: an analyser spreads every tone into the other frequencies (about 24 dB below it, falling quickly above it and hardly below it), so a frequency pulls the line only where it is louder than what its louder neighbours leak there. Leakage, content more than 60 dB below the loudest frequency and near silence stay on the centre line. Where L and R stay out of phase (correlation below -0.4) the band turns red.
+  - A click on the picture folds it to a bar; a click on the bar opens it again.
+- **Readout:** hover over the spectrum, the spectrogram or the Stereo Tree for the frequency under the pointer, its nearest note (A4 = 440 Hz) and its level in dB (white; M and S in M/S mode). The spectrogram also shows how long ago that row was, the tree the pan and width.
 - **Header:** the master's colour and name. Click it to select the master track, so the device panel shows its chain.
 - **Inserts:** the master's devices in chain order.
   - The dot switches a device on (yellow, as on Bitwig's device headers) or off (grey).

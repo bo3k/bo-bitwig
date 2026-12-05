@@ -8,16 +8,31 @@
 // correlation (-1 .. +1, about 300 ms). "Display" off: only the panel stops (sectors and correlation
 // are no longer worked out); the feed to Master Bo goes on.
 //   ui_a: sectors 0..3   ui_b: sectors 4..7   ui_c: sectors 8..10, correlation (9 = display off)
+//
+// Mode Tree (mode == 1): the Stereo Tree, 11 bands (band-pass, 30 Hz .. 16 kHz, about an octave
+// apart). Per band, averaged over about 250 ms: the powers of L and R and their product, giving
+//   pan   the equal-power position 4/pi * atan(|R| / |L|) - 1 (-1 L .. +1 R),
+//   half  the half-width sqrt((1 - rho) / 2) * balance (rho the band's L/R correlation; balance
+//         2 sqrt(PL PR) / (PL + PR), so one-sided content is not counted as wide),
+//   level its level, -84 .. 0 dBFS, and red: rho < -0.25 (L and R out of phase).
+// Each band is packed into one whole number (exact in a float) plus 10, so the drawing tells the
+// modes apart (sectors stay < 2): ((pan 0..200 * 128 + half 0..100) * 64 + level 0..63) * 2 + red.
+//   ui_a: bands 0..3   ui_b: bands 4..7   ui_c: bands 8..10, correlation (9 = display off)
 struct bo_scope
 {
     audio_inport<f32<2>> in;
     audio_outport<f32<2>> out;
     audio_outport<f32> sc_l;
     audio_outport<f32> sc_r;
+    audio_outport<f32<2>> an_l;     // for bo Master's Stereo Tree: Bitwig's spectrum analysers get L, R,
+    audio_outport<f32<2>> an_r;     // mid (L + R) / 2 and side (L - R) / 2, each on both channels
+    audio_outport<f32<2>> an_m;
+    audio_outport<f32<2>> an_s;
     audio_outport<f32<4>> ui_a;
     audio_outport<f32<4>> ui_b;
     audio_outport<f32<4>> ui_c;
     value_inport<bool> show;
+    value_inport<i32> mode;
 
     f32[11] sec;
     f32 lr = 0.0;
@@ -29,6 +44,33 @@ struct bo_scope
     i32 count = 0;
     bool inited = false;
 
+    f64[22] bb0;      // band-pass (RBJ, 0 dB peak): b0, b2 = -b0, a1, a2 (as bo Spectrum's bank)
+    f64[22] ba1;
+    f64[22] ba2;
+    f64[22] zl1;
+    f64[22] zl2;
+    f64[22] zr1;
+    f64[22] zr2;
+    f64[22] zl3;      // a second band-pass after the first: 4th order, so a tone's skirts fall twice as fast
+    f64[22] zl4;
+    f64[22] zr3;
+    f64[22] zr4;
+    f64[22] zl5;      // stages three and four: 8th order in all, so a tone's skirts stay within about +-1 octave
+    f64[22] zl6;
+    f64[22] zr5;
+    f64[22] zr6;
+    f64[22] zl7;
+    f64[22] zl8;
+    f64[22] zr7;
+    f64[22] zr8;
+    f32[22] bdb;      // each band's level (dB), for the levels relative to the loudest
+    f32[22] bwt;      // each band's own-ness: 1 where it is more than its neighbours' leakage (see tree())
+    f64[22] pl;
+    f64[22] pr;
+    f64[22] plr;
+    f32[11] packed;
+    f64 bavg = 0.0;
+
     process
     {
         f32<2> x = in;
@@ -36,19 +78,49 @@ struct bo_scope
         out[1] = x[1];
         sc_l = x[0];
         sc_r = x[1];
+        an_l[0] = x[0];
+        an_l[1] = x[0];
+        an_r[0] = x[1];
+        an_r[1] = x[1];
+        an_m[0] = (x[0] + x[1]) * 0.5;
+        an_m[1] = (x[0] + x[1]) * 0.5;
+        an_s[0] = (x[0] - x[1]) * 0.5;
+        an_s[1] = (x[0] - x[1]) * 0.5;
         if (!inited)
         {
             inited = true;
             f32 rate = cast(EC.samplerate, f32);
             rel = exp(-3.0 * 64.0 / rate);   // per 64 samples: 5 % after 1 s
             avg = 1.0 - exp(-1.0 / (0.3 * rate));
+            design();
             for (i32 i = 0; (i < 11); ++i)
+            {
                 sec[i] = 0.0;
+                packed[i] = 10.0;
+            }
         }
         if (!show)
             ui_c[3] = 9.0;
         else
         {
+          if (mode == 1)
+          {
+            tree(x[0], x[1]);
+            ui_a[0] = packed[0];
+            ui_a[1] = packed[1];
+            ui_a[2] = packed[2];
+            ui_a[3] = packed[3];
+            ui_b[0] = packed[4];
+            ui_b[1] = packed[5];
+            ui_b[2] = packed[6];
+            ui_b[3] = packed[7];
+            ui_c[0] = packed[8];
+            ui_c[1] = packed[9];
+            ui_c[2] = packed[10];
+            ui_c[3] = corr;
+          }
+          else
+          {
             analyse(x[0], x[1]);
             ui_a[0] = sec[0];
             ui_a[1] = sec[1];
@@ -62,6 +134,7 @@ struct bo_scope
             ui_c[1] = sec[9];
             ui_c[2] = sec[10];
             ui_c[3] = corr;
+          }
         }
     }
 
@@ -93,6 +166,18 @@ struct bo_scope
                 k = 0;
             sec[k] = fmax(sec[k], rad);
         }
+        if (correlate(l, r) > 0.5)
+        {
+            for (i32 i = 0; (i < 11); ++i)
+                sec[i] = sec[i] * rel;
+        }
+    }
+
+    // the correlation (about 300 ms); 1 every 64 samples, when it is worked out, else 0
+    f32 correlate(f32 l, f32 r)
+    {
+        f32 p = 0.0;
+        f32 done = 0.0;
         lr = lr + avg * (l * r - lr);
         ll = ll + avg * (l * l - ll);
         rr = rr + avg * (r * r - rr);
@@ -100,12 +185,160 @@ struct bo_scope
         if (count >= 64)
         {
             count = 0;
-            for (i32 i = 0; (i < 11); ++i)
-                sec[i] = sec[i] * rel;
-            f32 p = ll * rr;
+            done = 1.0;
+            p = ll * rr;
             corr = 0.0;
             if (p > 1e-12)
                 corr = lr / sqrt(p);
         }
+        return done;
+    }
+
+    void design()
+    {
+        f64 rate = cast(EC.samplerate, f64);
+        bavg = 1.0 - exp(-1.0 / (0.25 * rate));
+        for (i32 i = 0; (i < 22); ++i)
+        {
+            f64 fc = 30.0 * exp(cast(i, f64) * 0.299058);   // 30 Hz * 1.3486^i (to 16 kHz): 22 bands, about half an octave apart
+            f64 w = 6.283185307179586 * fc / rate;
+            if (w > 3.1)
+                w = 3.1;
+            f64 al = sin(w) / (2.0 * 2.5);
+            f64 n = 1.0 + al;
+            bb0[i] = al / n;
+            ba1[i] = -2.0 * cos(w) / n;
+            ba2[i] = (1.0 - al) / n;
+            zl1[i] = 0.0;
+            zl2[i] = 0.0;
+            zr1[i] = 0.0;
+            zr2[i] = 0.0;
+            zl3[i] = 0.0;
+            zl4[i] = 0.0;
+            zr3[i] = 0.0;
+            zr4[i] = 0.0;
+            zl5[i] = 0.0;
+            zl6[i] = 0.0;
+            zr5[i] = 0.0;
+            zr6[i] = 0.0;
+            zl7[i] = 0.0;
+            zl8[i] = 0.0;
+            zr7[i] = 0.0;
+            zr8[i] = 0.0;
+            bdb[i] = -200.0;
+            bwt[i] = 0.0;
+            pl[i] = 0.0;
+            pr[i] = 0.0;
+            plr[i] = 0.0;
+        }
+    }
+
+    void tree(f32 l32, f32 r32)
+    {
+        f64 l = cast(l32, f64);
+        f64 r = cast(r32, f64);
+        for (i32 i = 0; (i < 22); ++i)
+        {
+            // transposed direct form II: y = b0 x + z1; z1 = -a1 y + z2; z2 = -b0 x - a2 y
+            f64 yl = bb0[i] * l + zl1[i];
+            f64 yr = bb0[i] * r + zr1[i];
+            zl1[i] = zl2[i] - ba1[i] * yl;
+            zl2[i] = -bb0[i] * l - ba2[i] * yl;
+            zr1[i] = zr2[i] - ba1[i] * yr;
+            zr2[i] = -bb0[i] * r - ba2[i] * yr;
+            f64 ul = bb0[i] * yl + zl3[i];
+            f64 ur = bb0[i] * yr + zr3[i];
+            zl3[i] = zl4[i] - ba1[i] * ul;
+            zl4[i] = -bb0[i] * yl - ba2[i] * ul;
+            zr3[i] = zr4[i] - ba1[i] * ur;
+            zr4[i] = -bb0[i] * yr - ba2[i] * ur;
+            f64 vl = bb0[i] * ul + zl5[i];
+            f64 vr = bb0[i] * ur + zr5[i];
+            zl5[i] = zl6[i] - ba1[i] * vl;
+            zl6[i] = -bb0[i] * ul - ba2[i] * vl;
+            zr5[i] = zr6[i] - ba1[i] * vr;
+            zr6[i] = -bb0[i] * ur - ba2[i] * vr;
+            f64 ql = bb0[i] * vl + zl7[i];
+            f64 qr = bb0[i] * vr + zr7[i];
+            zl7[i] = zl8[i] - ba1[i] * ql;
+            zl8[i] = -bb0[i] * vl - ba2[i] * ql;
+            zr7[i] = zr8[i] - ba1[i] * qr;
+            zr8[i] = -bb0[i] * vr - ba2[i] * qr;
+            yl = ql;
+            yr = qr;
+            pl[i] = pl[i] + bavg * (yl * yl - pl[i]);
+            pr[i] = pr[i] + bavg * (yr * yr - pr[i]);
+            plr[i] = plr[i] + bavg * (yl * yr - plr[i]);
+        }
+        if (correlate(l32, r32) > 0.5)
+        {
+            f32 top = -200.0;
+            for (i32 i = 0; (i < 22); ++i)
+            {
+                f32 p = cast(pl[i] + pr[i], f32);
+                bdb[i] = -200.0;
+                if (p > 1e-14)
+                    bdb[i] = 10.0 * log10(p);
+                top = fmax(top, bdb[i]);
+            }
+            // a band counts only where it is louder than what the louder bands leak into it through its
+            // filter: 20.8 dB down one band away, 41.9 two, then about 14.5 dB more per band (8th order,
+            // Q 2.5, half an octave apart). A tone's neighbours are exactly its leakage: weight 0.
+            for (i32 i = 0; (i < 22); ++i)
+            {
+                f32 mask = -400.0;
+                for (i32 k = 0; (k < 22); ++k)
+                {
+                    i32 d = i - k;
+                    if (d < 0)
+                        d = -d;
+                    if (d > 0)
+                    {
+                        f32 att = 20.8;
+                        if (d > 1)
+                            att = 41.9 + 14.5 * cast(d - 2, f32);
+                        mask = fmax(mask, bdb[k] - att);
+                    }
+                }
+                bwt[i] = fmax(0.0, fmin(1.0, (bdb[i] - mask - 3.0) / 9.0));
+            }
+            for (i32 j = 0; (j < 11); ++j)
+                packed[j] = 10.0 + code(2 * j, top) + 1024.0 * code(2 * j + 1, top);
+        }
+    }
+
+    // One band as a 10-bit whole number: pan 0..30 (-1 L .. +1 R, centre 15) * 32 + half-width 0..7 * 4 + weight 0..3.
+    // The weight: how far the band may pull the line from the centre: its own-ness (bwt), and out when
+    // more than 60 dB below the loudest band or near silence (below -90 dBFS).
+    // Two bands go in each display value: 10 + band 2j + 1024 * band 2j+1, at most about 2^20: the way to
+    // the drawing loses the low bits of larger values (at 2^24 the lower band's weight was gone).
+    f32 code(i32 i, f32 top)
+    {
+        f32 a = cast(pl[i], f32);
+        f32 b = cast(pr[i], f32);
+        f32 sa = sqrt(a);
+        f32 sb = sqrt(b);
+        f32 x = 0.0;
+        f32 t = 0.0;
+        f32 pan = 0.0;
+        f32 rho = 1.0;
+        f32 bal = 0.0;
+        f32 hw = 0.0;
+        f32 w = 0.0;
+        if (a + b > 1e-14)
+        {
+            // the angle atan2(|R|, |L|), 0 .. pi/2, approximated as in analyse() (< 0.004 rad)
+            x = fmin(sa, sb) / fmax(fmax(sa, sb), 1e-9);
+            t = x * 0.78539816 + 0.273 * x * (1.0 - x);
+            if (sb > sa)
+                t = 1.57079633 - t;
+            pan = t * 1.27323954 - 1.0;
+            if (a > 1e-20 && b > 1e-20)
+                rho = fmax(-1.0, fmin(1.0, cast(plr[i], f32) / (sa * sb)));
+            bal = 2.0 * sa * sb / (a + b);
+            hw = sqrt(fmax(0.0, (1.0 - rho) * 0.5)) * bal;
+            w = bwt[i] * fmax(0.0, fmin(1.0, (bdb[i] - (top - 60.0)) / 6.0)) * fmax(0.0, fmin(1.0, (bdb[i] + 96.0) / 6.0));
+        }
+        return floor((pan + 1.0) * 15.0 + 0.5) * 32.0 + floor(hw * 7.0 + 0.5) * 4.0 + floor(w * 3.0 + 0.5);
     }
 }
