@@ -8,7 +8,7 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
   <tr>
     <td valign="top">
       <img src="mods/bo-master/media/bo-master-crop.png" alt="bo Master 0.4.0" height="545"><br>
-      <img src="mods/used-plugins-paths/media/plug-ins.png" alt="Plug-in Locations" height="420">
+      <img src="mods/used-plugins-paths/media/plug-ins.png" alt="Plug-in Locations" height="420"> <img src="mods/save-incrementally/media/file-menu.png" alt="Save Incrementally in the File menu" width="195" align="top">
     </td>
     <td valign="top">
       <img src="modules/media/grid.gif" alt="bo Grid modules in an FX Grid" width="430"><br>
@@ -30,10 +30,6 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
 | [Plug-in Locations](mods/used-plugins-paths) **(in development)** | The Project panel's Plug-ins tab shows where each plug-in is used (double-click goes there), plus Delete Selected / Delete All, also for missing plug-ins | [used-plugins-paths.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/used-plugins-paths.zip) |
 
 **bo Master complete:** [bo-master-complete.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master-complete.zip) has the bo Master mod, bo Master Toggle (its shortcuts) and the three meter devices bo LUFS, bo Spectrum and bo Scope, all in one download.
-
-<img src="mods/bo-master/media/bo-master.png" alt="bo Master beside the Mixer, with bo Spectrum, bo Scope and bo LUFS" width="720">
-
-<img src="mods/used-plugins-paths/media/plug-ins.png" alt="Plug-in Locations" height="380"> <img src="mods/save-incrementally/media/file-menu.png" alt="Save Incrementally in the File menu" height="200">
 
 ## Devices
 
