@@ -35,6 +35,8 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
 
 ![bo Spectrum, bo Scope, bo LUFS and bo Safety](devices/media/master-fx-devices.png)
 
+<img src="devices/bo-curve/media/bo-curve.png" alt="bo Curve" height="182"> <img src="devices/bo-artificial/media/bo-artificial.png" alt="bo Artificial" height="182">
+
 | Device | Type | What it does | Download |
 |---|---|---|---|
 | [bo Artificial](devices/bo-artificial) | Audio FX | Artificial double tracking after the Abbey Road tape method: a varispeed double that can play ahead of the source (beta) | [bo-Artificial.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Artificial.zip) |
