@@ -6,7 +6,7 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
 
 <table>
   <tr>
-    <td valign="top"><img src="mods/bo-master/media/bo-master-0.4.jpg" alt="bo Master 0.4.0" height="560"></td>
+    <td valign="top"><img src="/mods/bo-master/media/bo-master.png" alt="bo Master 0.4.0" height="1200"></td>
     <td valign="top">
       <img src="modules/media/grid.gif" alt="bo Grid modules in an FX Grid" width="430"><br>
       <img src="devices/bo-artificial/media/bo-artificial.png" alt="bo Artificial" width="430"><br>
