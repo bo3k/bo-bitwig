@@ -7,14 +7,14 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
 <table>
   <tr>
     <td valign="top">
-      <img src="mods/bo-master/media/bo-master.png" alt="bo Master 0.4.0" width="636"><br>
+      <img src="mods/bo-master/media/bo-master-crop.png" alt="bo Master 0.4.0" height="545"><br>
       <img src="mods/used-plugins-paths/media/plug-ins.png" alt="Plug-in Locations" height="420">
     </td>
     <td valign="top">
-      <img src="modules/media/grid.gif" alt="bo Grid modules in an FX Grid" width="147"><br>
-      <img src="devices/bo-artificial/media/bo-artificial.png" alt="bo Artificial" width="147"><br>
-      <img src="devices/bo-curve/media/bo-curve.gif" alt="bo Curve" width="147"><br>
-      <img src="devices/bo-safety/media/bo-safety.png" alt="bo Safety" height="80"> <img src="devices/bo-scope/media/bo-scope.png" alt="bo Scope" height="80">
+      <img src="modules/media/grid.gif" alt="bo Grid modules in an FX Grid" width="430"><br>
+      <img src="devices/bo-artificial/media/bo-artificial.png" alt="bo Artificial" width="430"><br>
+      <img src="devices/bo-curve/media/bo-curve.gif" alt="bo Curve" width="430"><br>
+      <img src="devices/bo-safety/media/bo-safety.png" alt="bo Safety" height="225"> <img src="devices/bo-scope/media/bo-scope.png" alt="bo Scope" height="225">
     </td>
   </tr>
 </table>
