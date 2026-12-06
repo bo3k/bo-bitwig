@@ -10,7 +10,16 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
     <td valign="top">
       <img src="modules/media/grid.gif" alt="bo Grid modules in an FX Grid" width="430"><br>
       <img src="devices/bo-artificial/media/bo-artificial.png" alt="bo Artificial" width="430"><br>
-      <img src="devices/bo-curve/media/bo-curve.gif" alt="bo Curve" width="430">
+      <img src="devices/bo-curve/media/bo-curve.gif" alt="bo Curve" width="430"><br>
+      <table>
+        <tr>
+          <td valign="top"><img src="mods/used-plugins-paths/media/plug-ins.png" alt="Plug-in Locations" height="460"></td>
+          <td valign="top">
+            <img src="devices/bo-safety/media/bo-safety.png" alt="bo Safety" height="225"><br>
+            <img src="devices/bo-scope/media/bo-scope.png" alt="bo Scope" height="225">
+          </td>
+        </tr>
+      </table>
     </td>
   </tr>
 </table>
