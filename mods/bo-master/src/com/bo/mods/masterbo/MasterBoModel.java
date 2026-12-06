@@ -194,21 +194,23 @@ final class MasterBoModel {
         readSpectrum();
         readScope();
         readSoloMute();
+        readMono();
         readMacros();
         syncSpectrumSettings();
         sig = sig * 31 + (lufsFound ? 7 : 9);
         sig = sig * 31 + (spectrumFound ? 11 : 13) + slopeChoice + (scopeFound ? 17 : 19);
-        sig = sig * 31 + (soloMuteFound ? 1 : 0) + (soloOn ? 2 : 0) + (muteOn ? 4 : 0);
+        sig = sig * 31 + (soloMuteFound ? 1 : 0) + (soloOn ? 2 : 0) + (muteOn ? 4 : 0) + (monoFound ? 8 : 0) + (monoOn ? 16 : 0);
         for (Macro m : macros) sig = sig * 31 + m.name.hashCode() + Math.round(m.norm * 1000) + 7 * m.kind + m.valueText.hashCode();
         if (scopeFound) {
             sig = sig * 31 + Math.round(correlation * 100);
             sig = sig * 31 + gonioFrame; // the persistence changes every frame while it fades
+            sig = sig * 31 + scopeMode;
         }
         for (double[] a : thirdOctave ? new double[][] {bands, bandsM, bandsS, bandsH, bandsMH, bandsSH}
                                       : new double[][] {curve, curveM, curveS, curveH, curveMH, curveSH})
             for (double v : a) sig = sig * 31 + Math.round(v * 4);
         sig = sig * 31 + (msMode ? 1 : 2) + (thirdOctave ? 4 : 8) + (holdOn ? 16 : 32) + 64 * holdChoice;
-        sig = sig * 31 + sonoFrame + 7 * sonoSlope + 31 * sonoSpeed + 127 * sonoGradient + 1021 * sonoOrientation; // the spectrogram: a new row each refresh
+        sig = sig * 31 + sonoFrame + 3 * sonoTick + 7 * sonoSlope + 31 * sonoSpeed + 127 * sonoGradient + 1021 * sonoOrientation; // the spectrogram: a new row each refresh
         for (double v : lufs) sig = sig * 31 + Math.round(v * 10);
         sig = sig * 31 + Math.round(lufsRef * 10);
         if (sig == lastSignature) return false;
@@ -459,13 +461,10 @@ final class MasterBoModel {
     final double[] lufs = {-100, -100, -100, -100};
     double lufsRef = -14;        // its Ref.LUFS knob
     boolean lufsFound;
-    private static final String[] LUFS_ATOMS = {"BO LUFS M", "BO LUFS S", "BO LUFS I", "BO LUFS TP"};
-    private final Dgc[] lufsFields = new Dgc[4];
     private Dgc lufsRefField;
     private oDc lufsTrigger;     // its Reset trigger (a trigger_atom)
     // bo LUFS's values as steady signals in two of Bitwig's oscilloscopes: the first M (A) and S (B), the
-    // second I (A) and TP max + 1000 (B). Older bo LUFS versions wrote readout parameters instead (lufsFields),
-    // which Bitwig recorded as undoable changes ten times a second.
+    // second I (A) and TP max + 1000 (B).
     private final List<bitwig.obf.anM> lufsScopes = new ArrayList<>();
     private final List<bitwig.obf.tF> lufsStreams = new ArrayList<>();
     private long lufsSearchAt;
@@ -473,8 +472,8 @@ final class MasterBoModel {
 
     /**
      * The device is found by its name ("BO LUFS") on the master, then on the project's tracks (groups
-     * included), once a second. Its hidden readout atoms ("BO LUFS M" ...) hold the values its Nitro
-     * code sends every 100 ms; their "value" fields are read here.
+     * included), once a second. Its Nitro code sends its values every 100 ms to two oscilloscopes,
+     * read here.
      */
     private void readLufs() {
         long now = System.currentTimeMillis();
@@ -487,8 +486,7 @@ final class MasterBoModel {
             }
         }
         if (!lufsFound) return;
-        if (lufsScopes.size() >= 2) readLufsScopes();
-        else for (int i = 0; i < 4; i++) lufs[i] = number(lufsFields[i], -100);
+        readLufsScopes();
         lufsRef = number(lufsRefField, -14);
     }
 
@@ -502,7 +500,6 @@ final class MasterBoModel {
     }
 
     private void findLufs() {
-        java.util.Arrays.fill(lufsFields, null);
         lufsRefField = null;
         lufsTrigger = null;
         lufsFound = false;
@@ -540,7 +537,7 @@ final class MasterBoModel {
         }
     }
 
-    /** Looks through the device's objects (a few levels) for its readout atoms and its Ref.LUFS knob. */
+    /** Looks through the device's objects (a few levels) for its oscilloscopes, its Ref.LUFS knob and its Reset. */
     private boolean bindLufs(Object inner) {
         if (!(inner instanceof oDc start)) return false;
         List<bitwig.obf.anM> scopesFound = new ArrayList<>();
@@ -555,10 +552,7 @@ final class MasterBoModel {
             oDc o = queue.poll();
             visited++;
             String name = fieldText(o, "name");
-            if (name != null) {
-                for (int i = 0; i < 4; i++) if (name.equals(LUFS_ATOMS[i])) lufsFields[i] = valueField(o);
-                if (name.equals("Ref.LUFS")) lufsRefField = valueField(o);
-            }
+            if ("Ref.LUFS".equals(name)) lufsRefField = valueField(o);
             if (fieldText(o, "trigger_toggle") != null) lufsTrigger = o; // the device's one trigger: Reset
             if (o instanceof bitwig.obf.anM osc) scopesFound.add(osc);   // its oscilloscopes, in order
             int d = depth.get(o);
@@ -577,8 +571,7 @@ final class MasterBoModel {
         }
         if (scopesFound.size() >= 2) bindLufsScopes(scopesFound);
         else unbindLufsScopes();
-        lufsFound = lufsScopes.size() >= 2
-                || (lufsFields[0] != null && lufsFields[1] != null && lufsFields[2] != null && lufsFields[3] != null);
+        lufsFound = lufsScopes.size() >= 2;
         return lufsFound;
     }
 
@@ -665,6 +658,61 @@ final class MasterBoModel {
     boolean soloOn, muteOn;
     boolean soloMuteFound;
     private long soloMuteSearchAt;
+
+    // ---------- Mono: the Studio Monitoring panel's Mono button (the project's monitoring router, ----------
+    // field "mono_preview"): Bitwig's own mono for listening, (L + R) / 2, never in a bounce.
+
+    // The panel's button shows the audio setup's preference (EYY.wGc().jFL(): the current audio system,
+    // Coz.IwV(): its settings, ezj.iAj(): mono_preview), which the router follows; both are switched.
+    private lBQ monoSwitch, monoPref;
+    boolean monoFound, monoOn;
+    private long monoSearchAt;
+
+    private void readMono() {
+        long now = System.currentTimeMillis();
+        if (now >= monoSearchAt) {
+            monoSearchAt = now + 2000;
+            try {
+                lBQ pref = null;
+                Object setup = com.bitwig.flt.prefs.EYY.wGc().jFL().getValue();
+                if (setup instanceof com.bitwig.flt.prefs.Coz audio && audio.IwV() != null) pref = audio.IwV().iAj();
+                if (pref != monoPref) debug("mono: audio setup's Mono " + (pref != null ? "found" : "not found"));
+                monoPref = pref;
+            } catch (Throwable failure) {
+                monoPref = null;
+            }
+            if (monoSwitch == null) {
+                try {
+                    pHd project = window.mtS();
+                    Object router = project == null ? null : project.xlY(); // xlY(): the monitoring router (Fw2)
+                    if (router instanceof oDc r && r.VpW("mono_preview") instanceof lBQ b) monoSwitch = b;
+                    debug("mono: " + (monoSwitch != null ? "Studio Monitoring's Mono found" : "not found (" + (router == null ? "no router" : router.getClass().getSimpleName()) + ")"));
+                } catch (Throwable failure) {
+                    debug("mono search failed: " + failure);
+                }
+            }
+            monoFound = monoPref != null || monoSwitch != null;
+        }
+        try {
+            lBQ shown = monoPref != null ? monoPref : monoSwitch;
+            monoOn = shown != null && shown.getBoolValue();
+        } catch (Throwable failure) {
+            monoOn = false;
+            monoSwitch = monoPref = null;
+            monoFound = false;
+        }
+    }
+
+    /** Mono (true) or stereo (false), as a click on the Studio Monitoring panel's Mono button. */
+    void setMono(boolean mono) {
+        try {
+            if (monoPref != null && monoPref.isSettable() && monoPref.getBoolValue() != mono) monoPref.setBoolValue(mono);
+            if (monoSwitch != null && monoSwitch.isSettable() && monoSwitch.getBoolValue() != mono) monoSwitch.setBoolValue(mono);
+            monoOn = mono;
+        } catch (Throwable failure) {
+            MasterBoPanels.MOD.log("bo Master could not switch Studio Monitoring's Mono", failure);
+        }
+    }
 
     private void readSoloMute() {
         if (master == null) { masterSolo = masterMute = null; muteTarget = null; soloMuteFound = false; return; }
@@ -1221,8 +1269,15 @@ final class MasterBoModel {
                 }
             }
             if (sonoOn && engineOn) { // the spectrogram: its own curve (stereo), with its own slope, not smoothed
-                computeCurve(main.cfM(), main.FzB(), sonoCurve, -1, SLOPES[sonoSlope]);
-                sonoFrame++;
+                sonoTick++;
+                float[] bins = main.cfM();
+                // only a new analyser frame counts: Bitwig's analyser updates less often than this refresh,
+                // and the drawing eases between its frames instead of repeating one
+                if (bins != null && !java.util.Arrays.equals(bins, sonoLastBins)) {
+                    sonoLastBins = bins.clone();
+                    computeCurve(bins, main.FzB(), sonoCurve, -1, SLOPES[sonoSlope]);
+                    sonoFrame++;
+                }
             }
         } catch (Throwable failure) {
             debug("spectrum read failed: " + failure);
@@ -1323,14 +1378,16 @@ final class MasterBoModel {
     // ---------- The spectrogram (bo Master's own display, from BO Spectrum's stereo analyser) ----------
     // Its own slope, speed (rows a second) and colour gradient, kept in bo Master's settings.
     final double[] sonoCurve = new double[CURVE_N]; // the latest row: CURVE_N points, 20 Hz .. 20 kHz, in dB (slope applied)
-    long sonoFrame;                                  // counts the refreshes that computed a row
+    long sonoFrame;                                  // counts the analyser frames (a new curve)
+    long sonoTick;                                   // counts the refreshes while it is shown (it scrolls)
+    private float[] sonoLastBins;
     boolean sonoOn;                                  // set by the widget: the spectrogram is shown (open)
     static final double[] SONO_SPEEDS = {15, 30, 60, 120};        // rows a second
     static final String[] SONO_SPEED_LABELS = {"1x", "2x", "4x", "8x"};
-    static final String[] SONO_GRADIENTS = {"Orange", "B/W", "Magma"};   // Magma: matplotlib's colour map of that name
+    static final String[] SONO_GRADIENTS = {"Bitwig", "B/W", "Magma"};  // Bitwig: its theme's accent   // Magma: matplotlib's colour map of that name
     int sonoSlope = readInt("sono_slope", 2, 3);
     int sonoSpeed = readInt("sono_speed", 1, 4);
-    int sonoGradient = readInt("sono_colours", 0, 3); // a new key: the order changed, everyone starts on Orange
+    int sonoGradient = readInt("sono_colours", 0, 3); // a new key: the order changed, everyone starts on Bitwig
 
     private static int readInt(String key, int fallback, int count) {
         try {
@@ -1499,6 +1556,7 @@ final class MasterBoModel {
             }
         }
         if (scope == null) return;
+        syncScopeMode();
         try {
             Object data = scope.FzB(); // FzB(): the oscilloscope's data (its two sample buffers)
             if (!(data instanceof bitwig.obf.nng d)) return;
@@ -1509,7 +1567,9 @@ final class MasterBoModel {
                 scopeLogged = true;
                 debug("scope: A " + a.length + ", B " + b.length + ", TMF " + d.TMF() + ", E3 " + d.E3() + ", hUR " + d.hUR());
             }
-            accumulate(a, b, n);
+            if (scopeMode == 1) {
+                if (scopeAnalysers.size() >= 4) accumulateTreeFromAnalysers(scopeAnalysers); // bo Scope's own L, R, M, S analysers
+            } else accumulate(a, b, n);
             double lr = 0, ll = 0, rr = 0;
             for (int i = 0; i < n; i++) { lr += (double) a[i] * b[i]; ll += (double) a[i] * a[i]; rr += (double) b[i] * b[i]; }
             double c = ll > 1e-12 && rr > 1e-12 ? lr / Math.sqrt(ll * rr) : (ll + rr > 1e-12 ? 0 : 1);
@@ -1566,6 +1626,193 @@ final class MasterBoModel {
         if (any) gonioFrame++;
     }
 
+    // ---------- The Stereo Tree: where each frequency sits between L and R ----------
+    // TREE_ROWS frequencies (log, 20 Hz .. 20 kHz; row 0 at the top = 20 kHz). Each new window of bo
+    // Scope's samples is analysed (Hann, FFT of at least 4096 points, zero-padded; the newest <= 8192
+    // samples). Per row it keeps, averaged over time (about 250 ms), the powers of L and R and their
+    // cross-spectrum; between windows (or in silence) they fade the same way. Then, smoothed across
+    // neighbouring rows (about 1/6 octave for the width, less for the pan line):
+    //   treePan   -1 (L) .. 0 (centre) .. +1 (R): the equal-power position 4/pi * atan2(|R|, |L|) - 1;
+    //   treeHalf  0 .. 1: the half-width, sqrt((1 - rho) / 2) with rho the L/R correlation of that band
+    //             (mono or one-sided 0, uncorrelated 0.71, opposite polarity 1);
+    //   treeRho   -1 .. +1: that correlation (sustained negative = L and R out of phase: drawn red);
+    //   treeDb    the band's level (dBFS), treeLevel the same as 0 .. 1 over -84 .. 0 dBFS.
+
+    static final String[] SCOPE_MODES = {"Gonio", "Tree"};
+    int scopeMode = readInt("scope_mode", 0, 2); // 0: goniometer, 1: Stereo Tree
+    void nextScopeMode() {
+        setScopeMode((scopeMode + 1) % SCOPE_MODES.length);
+    }
+
+    private void setScopeMode(int mode) {
+        if (mode == scopeMode) return;
+        scopeMode = mode;
+        keepInt("scope_mode", scopeMode);
+        java.util.Arrays.fill(gonio, 0);
+        clearTree();
+        gonioAt = 0;
+        lastHash = 0;
+        gonioFrame++;
+    }
+
+    static final int TREE_ROWS = 160;
+    static final double TREE_LOW = 20, TREE_HIGH = 20000, TREE_FLOOR_DB = -84, TREE_RANGE_DB = 42;
+    // a louder frequency's leakage in Bitwig's analysers: LEAK_DB below it, falling this much per octave
+    // above it (fast) and below it (hardly: a tone's skirt reaches down to the bass)
+    static final double LEAK_DB = 24, LEAK_SLOPE_UP = 10, LEAK_SLOPE_DOWN = 1;
+    final double[] treePan = new double[TREE_ROWS], treeHalf = new double[TREE_ROWS], treeRho = new double[TREE_ROWS];
+    final double[] treeDb = new double[TREE_ROWS], treeLevel = new double[TREE_ROWS], treeWeight = new double[TREE_ROWS];
+    private final double[] tPL = new double[TREE_ROWS], tPR = new double[TREE_ROWS], tCr = new double[TREE_ROWS];
+    private final double[] nPL = new double[TREE_ROWS], nPR = new double[TREE_ROWS], nCr = new double[TREE_ROWS];
+
+    private double treeTop = -200;
+    private long treeTopAt;
+
+    private void clearTree() {
+        for (double[] a : new double[][] {tPL, tPR, tCr, treePan, treeHalf, treeRho, treeLevel}) java.util.Arrays.fill(a, 0);
+        java.util.Arrays.fill(treeDb, -200);
+    }
+
+    /** The frequency at the middle of row r (0 at the top: 20 kHz). */
+    static double treeHz(double r) {
+        return TREE_LOW * Math.pow(TREE_HIGH / TREE_LOW, (TREE_ROWS - 0.5 - r) / TREE_ROWS);
+    }
+
+    /** The rows' new powers (nPL, nPR, nCr; fresh = there are new ones) averaged in, smoothed and turned into the tree. */
+    private void treeTail(boolean fresh, double alpha) {
+        boolean any = false;
+        for (int row = 0; row < TREE_ROWS; row++) {
+            double tl = fresh ? nPL[row] : 0, tr = fresh ? nPR[row] : 0, tc = fresh ? nCr[row] : 0; // no new window: fade
+            tPL[row] += alpha * (tl - tPL[row]);
+            tPR[row] += alpha * (tr - tPR[row]);
+            tCr[row] += alpha * (tc - tCr[row]);
+            any |= tPL[row] + tPR[row] > 1e-12;
+        }
+        // smoothed across rows: wide for the width and correlation, narrow for the pan line and level
+        double[] sPL = smoothRows(tPL, 2.5), sPR = smoothRows(tPR, 2.5), sCr = smoothRows(tCr, 2.5);
+        double[] lPL = smoothRows(tPL, 1.0), lPR = smoothRows(tPR, 1.0);
+        double top = -200;
+        for (int row = 0; row < TREE_ROWS; row++) {
+            double p = (lPL[row] + lPR[row]) / 2;
+            treeDb[row] = p > 1e-20 ? 10 * Math.log10(p) : -200;
+            top = Math.max(top, treeDb[row]);
+        }
+        // the level shown: relative to the loudest frequency (TREE_RANGE_DB below it is nothing), so a
+        // tone's leakage into far frequencies stays dark; never above -84 dBFS absolute
+        // the loudest, held: it falls by at most 12 dB/s, so the scale doesn't jump with every update
+        long tn = System.nanoTime();
+        double tdt = treeTopAt == 0 ? 0 : Math.min(0.5, (tn - treeTopAt) / 1e9);
+        treeTopAt = tn;
+        treeTop = top >= treeTop - 12 * tdt ? top : treeTop - 12 * tdt;
+        top = treeTop;
+        double floor = Math.max(TREE_FLOOR_DB, top - TREE_RANGE_DB);
+        for (int row = 0; row < TREE_ROWS; row++) {
+            treeLevel[row] = Math.max(0, Math.min(1, (treeDb[row] - floor) / Math.max(1, top - floor)));
+        }
+        // how far each frequency may pull the line from the centre. Bitwig's analysers leak a tone into
+        // all frequencies at about 30-45 dB below it, falling off slowly; that leakage carries the tone's
+        // pan. So a frequency counts only where it stands above what the louder frequencies around it
+        // would leak there: LEAK_DB below them, less per octave of distance (fast upwards, slowly downwards). Music (levels
+        // that change gradually) passes easily; a tone's skirts don't. Also out: near silence and more
+        // than 60 dB below the loudest.
+        double rowsPerOct = TREE_ROWS / (Math.log(TREE_HIGH / TREE_LOW) / Math.log(2));
+        for (int row = 0; row < TREE_ROWS; row++) {
+            double mask = -400;
+            for (int j = 0; j < TREE_ROWS; j++) {
+                if (j == row) continue;
+                // row 0 is the top (20 kHz): j > row means the louder frequency j is below this one
+                double oct = Math.abs(row - j) / rowsPerOct;
+                double m = treeDb[j] - LEAK_DB - (j > row ? LEAK_SLOPE_UP : LEAK_SLOPE_DOWN) * oct;
+                if (m > mask) mask = m;
+            }
+            treeWeight[row] = Math.max(0, Math.min(1, (treeDb[row] - mask) / 12))
+                            * Math.max(0, Math.min(1, (treeDb[row] - (top - 60)) / 6))
+                            * Math.max(0, Math.min(1, (treeDb[row] + 96) / 6));
+        }
+        for (int row = 0; row < TREE_ROWS; row++) {
+            treePan[row] = lPL[row] + lPR[row] > 1e-20 ? 4 / Math.PI * Math.atan2(Math.sqrt(lPR[row]), Math.sqrt(lPL[row])) - 1 : 0;
+            double rho = sPL[row] > 1e-20 && sPR[row] > 1e-20 ? sCr[row] / Math.sqrt(sPL[row] * sPR[row]) : 1;
+            rho = Math.max(-1, Math.min(1, rho));
+            // one side much louder than the other: it is panned, not wide (the correlation means little there)
+            double balance = sPL[row] + sPR[row] > 1e-20 ? 2 * Math.sqrt(sPL[row] * sPR[row]) / (sPL[row] + sPR[row]) : 0;
+            treeRho[row] = rho;
+            treeHalf[row] = Math.sqrt((1 - rho) / 2) * balance;
+        }
+        if (any || fresh) gonioFrame++;
+    }
+
+    /**
+     * The tree from bo Scope's four spectrum analysers (L, R, mid, side; revision 3 and later): per row
+     * the mean power of each; Re(L conj R) = |M|^2 - |S|^2 with M = (L + R) / 2, S = (L - R) / 2.
+     */
+    private long treeSpecHash;
+
+    private void accumulateTreeFromAnalysers(List<bitwig.obf.WIj> an) {
+        long now = System.nanoTime();
+        double dt = gonioAt == 0 ? 0.03 : Math.min(0.5, (now - gonioAt) / 1e9);
+        gonioAt = now;
+        double alpha = 1 - Math.exp(-dt / 0.25);
+        float[] bl = an.get(0).cfM(), br = an.get(1).cfM(), bm = an.get(2).cfM(), bs = an.get(3).cfM(); // cfM(): the bins
+        double sr = an.get(0).FzB();                                                                     // FzB(): the sample rate
+        boolean fresh = false;
+        if (bl != null && br != null && bm != null && bs != null && bl.length >= 8 && sr > 1000
+                && br.length == bl.length && bm.length == bl.length && bs.length == bl.length) {
+            long h = bl.length;
+            for (int i = 1; i < bl.length; i += Math.max(1, bl.length / 64))
+                h = h * 31 + Float.floatToIntBits(bl[i]) + 7L * Float.floatToIntBits(br[i]) + 13L * Float.floatToIntBits(bs[i]);
+            fresh = h != treeSpecHash;
+            treeSpecHash = h;
+            if (fresh) {
+                int n = bl.length;
+                double binHz = sr / 2 / (n - 1);
+                for (int row = 0; row < TREE_ROWS; row++) {
+                    double fLo = treeHz(row + 0.5), fHi = treeHz(row - 0.5);
+                    double kLo = fLo / binHz, kHi = fHi / binHz;
+                    double pl = 0, pr = 0, pm = 0, ps = 0;
+                    if (kHi - kLo < 1) {
+                        double k = Math.sqrt(fLo * fHi) / binHz;
+                        int k0 = Math.max(1, Math.min(n - 2, (int) Math.floor(k)));
+                        double t = Math.max(0, Math.min(1, k - k0));
+                        pl = sq(bl, k0) * (1 - t) + sq(bl, k0 + 1) * t;
+                        pr = sq(br, k0) * (1 - t) + sq(br, k0 + 1) * t;
+                        pm = sq(bm, k0) * (1 - t) + sq(bm, k0 + 1) * t;
+                        ps = sq(bs, k0) * (1 - t) + sq(bs, k0 + 1) * t;
+                    } else {
+                        int k0 = Math.max(1, (int) Math.ceil(kLo)), k1 = Math.min(n - 1, (int) Math.floor(kHi));
+                        int cnt = 0;
+                        for (int k = k0; k <= k1; k++, cnt++) { pl += sq(bl, k); pr += sq(br, k); pm += sq(bm, k); ps += sq(bs, k); }
+                        if (cnt > 0) { pl /= cnt; pr /= cnt; pm /= cnt; ps /= cnt; }
+                    }
+                    nPL[row] = pl; nPR[row] = pr; nCr[row] = pm - ps;
+                }
+            }
+        }
+        treeTail(true, alpha); // between the analysers' updates their last values stay the target (no fading)
+    }
+
+    private static double sq(float[] b, int k) {
+        double v = b[k];
+        return v * v;
+    }
+
+    private static double[] smoothRows(double[] v, double sigma) {
+        int n = v.length, r = (int) Math.ceil(sigma * 2.5);
+        double[] k = new double[2 * r + 1];
+        for (int i = -r; i <= r; i++) k[i + r] = Math.exp(-0.5 * i * i / (sigma * sigma));
+        double[] out = new double[n];
+        for (int i = 0; i < n; i++) {
+            double s = 0, w = 0;
+            for (int j = -r; j <= r; j++) {
+                int q = i + j;
+                if (q < 0 || q >= n) continue;
+                s += k[j + r] * v[q];
+                w += k[j + r];
+            }
+            out[i] = s / w;
+        }
+        return out;
+    }
+
     private void findScope() {
         pHd project = window.mtS();
         if (project == null) { unbindScope(); return; }
@@ -1582,6 +1829,14 @@ final class MasterBoModel {
                 bitwig.obf.anM found = findScopeAtom(device.OzW());
                 if (found != null) {
                     if (found != scope) bindScope(found);
+                    List<bitwig.obf.WIj> an = findAnalysers(device.OzW());
+                    if (!an.equals(scopeAnalysers)) bindScopeAnalysers(an);
+                    if (scopeModeDevice != device) {   // its Mode choice (Gonio / Tree): kept in step with bo Master's
+                        scopeModeDevice = device;
+                        scopeModeField = findNamedField(device.OzW(), "Mode");
+                        scopeModeSeen = -1;
+                        debug("scope mode field: " + (scopeModeField == null ? "none (an older bo Scope)" : String.valueOf(scopeModeField.getValue())));
+                    }
                     return;
                 }
             }
@@ -1622,7 +1877,87 @@ final class MasterBoModel {
         debug("scope: bound " + found.getClass().getSimpleName());
     }
 
+    // bo Scope's Mode (0 Gonio, 1 Tree) and bo Master's are one setting: a change on the device is
+    // taken over here, a change here is written to the device (as the spectrum's settings).
+    private Object scopeModeDevice;
+    private Dgc scopeModeField;
+    private int scopeModeSeen = -1;
+
+    private void syncScopeMode() {
+        Dgc f = scopeModeField;
+        if (f == null) return;
+        try {
+            int dev = readSetting(f);
+            if (dev < 0 || dev > 1) return;
+            if (scopeModeSeen >= 0 && dev != scopeModeSeen) setScopeMode(dev); // changed on the device
+            if (dev != scopeMode) writeSetting(f, scopeMode);                  // changed here (or a new device)
+            scopeModeSeen = readSetting(f);
+        } catch (Throwable failure) {
+            debug("scope mode sync failed: " + failure);
+            scopeModeField = null;
+        }
+    }
+
+    /** The value field of the first object named name inside a device. */
+    private Dgc findNamedField(Object inner, String wanted) {
+        if (!(inner instanceof oDc start)) return null;
+        java.util.ArrayDeque<oDc> queue = new java.util.ArrayDeque<>();
+        java.util.Set<oDc> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        queue.add(start);
+        seen.add(start);
+        int visited = 0;
+        while (!queue.isEmpty() && visited < 3000) {
+            oDc o = queue.poll();
+            visited++;
+            if (wanted.equals(fieldText(o, "name"))) {
+                Dgc v = valueField(o);
+                if (v != null) return v;
+            }
+            for (Object field : o.nWt()) {
+                if (!(field instanceof bnq holder)) continue;
+                int count = holder.MRY();
+                for (int k = 0; k < count && k < 500; k++) {
+                    Object child = holder.Hnt(k);
+                    if (child instanceof oDc c && seen.add(c)) queue.add(c);
+                }
+            }
+        }
+        return null;
+    }
+
+    // bo Scope's spectrum analysers (L, R, mid, side), for the Stereo Tree
+    private final List<bitwig.obf.WIj> scopeAnalysers = new ArrayList<>();
+    private final List<bitwig.obf.tF> scopeAnalyserStreams = new ArrayList<>();
+
+    private void bindScopeAnalysers(List<bitwig.obf.WIj> found) {
+        unbindScopeAnalysers();
+        for (bitwig.obf.WIj a : found) {
+            scopeAnalysers.add(a);
+            bitwig.obf.tF stream = a.iCS(); // the engine's stream of its data
+            if (stream != null) {
+                stream.cfM();
+                scopeAnalyserStreams.add(stream);
+            }
+        }
+        debug("scope analysers: " + found.size());
+    }
+
+    private void unbindScopeAnalysers() {
+        for (bitwig.obf.tF stream : scopeAnalyserStreams) {
+            try {
+                stream.FzB();
+            } catch (Throwable ignored) {
+            }
+        }
+        scopeAnalyserStreams.clear();
+        scopeAnalysers.clear();
+    }
+
     private void unbindScope() {
+        unbindScopeAnalysers();
+        scopeModeDevice = null;
+        scopeModeField = null;
+        scopeModeSeen = -1;
         if (scopeStream != null) {
             try {
                 scopeStream.FzB();
@@ -1635,6 +1970,7 @@ final class MasterBoModel {
         scopeCount = 0;
         correlation = 0;
         java.util.Arrays.fill(gonio, 0);
+        clearTree();
     }
 
     // ---------- Selecting an insert (so Bitwig's own Delete / Backspace removes it) ----------

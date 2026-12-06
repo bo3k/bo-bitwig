@@ -1,0 +1,63 @@
+// bo Comp: the transfer curve (input -48..0 dB against output), the current level as a dot on it.
+// audioLow:    threshold (dB), ratio, knee (dB), makeup (dB)
+// audioMedium: smoothed detector level (dB), gain reduction (dB)
+//
+// Colour: a drawing cannot read the module's colour, so the module's colour comes from a panel item behind
+// this drawing (a filled rectangle coloured INHERIT). The drawing is opaque dark and lets that colour
+// through where the curve and the dot are: alpha = 1 - colour coverage.
+uniform float4 audioLow;
+uniform float4 audioMedium;
+uniform float4 audioHigh;
+
+const float LO = -48.;
+const float DARK = .102;          // 26/255: the grey behind the native Spectrum and Delay displays
+
+float outDb(float x) {                    // the gain computer, as bo_comp.nitro
+    float thr = audioLow.x;
+    float slope = 1. - 1. / max(audioLow.y, 1.);
+    float knee = max(audioLow.z, .01);
+    float over = x - thr;
+    float gr = 0.;
+    if (2. * over > knee) {
+        gr = slope * over;
+    } else if (2. * over > -knee) {
+        float t = over + .5 * knee;
+        gr = slope * t * t / (2. * knee);
+    }
+    return x - gr;
+}
+
+float aa(float d, float width) {
+    return clamp(width - d, 0., 1.);
+}
+
+half4 main(float2 p) {
+    float2 size = max(iResolution.xy, float2(1.));
+    float colA = 0.;                             // where the module's colour shows
+    float greyA = 0.;                            // grid lines, white over the dark face
+
+    float xdb = LO + p.x / size.x * (-LO);
+    float xdb2 = LO + (p.x + 1.) / size.x * (-LO);
+    float yc = (outDb(xdb) / LO) * size.y;
+    float yc2 = (outDb(xdb2) / LO) * size.y;
+    float sl = yc2 - yc;
+    colA = aa(abs(p.y - yc) / sqrt(1. + sl * sl), 1.25) * .95;
+
+    float yd = (xdb / LO) * size.y;              // 1:1 diagonal
+    greyA = aa(abs(p.y - yd) * .7071, .5) * .12;
+    float xt = (audioLow.x - LO) / (-LO) * size.x;   // threshold
+    greyA = max(greyA, abs(p.x - xt) < .5 ? .12 : 0.);
+    for (int i = 1; i < 4; i++) {                   // -12, -24, -36 dB grid
+        float gx = (1. - float(i) * 12. / (-LO)) * size.x;
+        float gy = float(i) * 12. / (-LO) * size.y;
+        greyA = max(greyA, (abs(p.x - gx) < .5 || abs(p.y - gy) < .5) ? .05 : 0.);
+    }
+
+    float lx = clamp(audioMedium.x, LO, 0.);          // the signal now, on the curve
+    float2 dot = float2((lx - LO) / (-LO) * size.x, (clamp(outDb(lx), LO, 0.) / LO) * size.y);
+    colA = max(colA, aa(length(p - dot), 2.5) * (audioMedium.x > LO ? 1. : 0.));
+
+    float face = DARK + (1. - DARK) * greyA;
+    float a = 1. - colA;
+    return half4(face * a, face * a, face * a, a);
+}

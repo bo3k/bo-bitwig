@@ -10,4 +10,4 @@ Protects speakers and ears. The sound passes unchanged until a peak goes over th
 
 Put it last on the master.
 
-**Download:** [bo-Safety.bwdevice](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Safety.bwdevice)
+**Download:** [bo-Safety.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Safety.zip)

@@ -1,0 +1,59 @@
+// bo Artificial: where the doubles sit in time, relative to the source (the white line at 0 ms).
+// Scale -20 .. +60 ms; ticks every 10 ms, numbered every 20 ms. Orange: double 1, light orange: double 2.
+// The part the doubles can't reach (before minus the advance) is dimmed.
+//   audioLow: double 1 delay (ms), double 2 delay (ms), doubles (1/2), advance (ms)
+uniform float4 audioLow;
+// millisecond numbers in a 3 x 5 pixel font: each glyph a 15-bit row-major bitmap
+float glyphBit(float code, float2 q) {
+    if (q.x < 0. || q.x > 2. || q.y < 0. || q.y > 4.) return 0.;
+    return mod(floor(code / exp2(14. - (q.y * 3. + q.x))), 2.);
+}
+float text4(float4 c, float n, float2 p) {     // p in glyph pixels from the string's top left; advance 4
+    if (p.x < 0. || p.y < 0.) return 0.;
+    float k = floor(p.x / 4.);
+    if (k >= n) return 0.;
+    float code = (k < .5) ? c.x : ((k < 1.5) ? c.y : ((k < 2.5) ? c.z : c.w));
+    return glyphBit(code, floor(float2(p.x - k * 4., p.y)));
+}
+half4 main(float2 fc0) {
+    float2 fc = fc0 / UI_SCALE;    // screen pixels -> panel pixels at 100 %
+    float W = 156., H = 40.;
+    float x0 = 4., x1 = W - 4.;
+    float px = fc.x, py = fc.y;
+    float g = clamp(py / H, 0., 1.);
+    float3 col = float3(mix(.0, .13, g));              // black at the top to dark grey at the bottom
+    // unreachable region: earlier than the advance allows
+    float zx = x0 + (-audioLow.w + 20.) / 80. * (x1 - x0);
+    if (px < zx) col *= .5;
+    // ticks
+    for (int i = 0; i <= 8; i++) {
+        float tx = x0 + float(i) / 8. * (x1 - x0);
+        float len = (i == 2) ? H : (mod(float(i), 2.) < .5 ? 8. : 4.);
+        if (abs(px - tx) < .5 && py > H - len) col = (i == 2) ? float3(.85) : float3(.35);
+    }
+    // the numbers: right of their ticks (60 left of it), at the bottom; ms at the top right
+    float GP = 1.6;                                  // a glyph pixel: 2 screen pixels
+    col = mix(col, float3(.62), text4(float4(448., 29671., 31599., 0.), 3., (float2(px, py) - float2((x0 + 0. / 8. * (x1 - x0) + 2.), H - 9.)) / GP));
+    col = mix(col, float3(.62), text4(float4(31599., 0., 0., 0.), 1., (float2(px, py) - float2((x0 + 2. / 8. * (x1 - x0) + 2.), H - 9.)) / GP));
+    col = mix(col, float3(.62), text4(float4(29671., 31599., 0., 0.), 2., (float2(px, py) - float2((x0 + 4. / 8. * (x1 - x0) + 2.), H - 9.)) / GP));
+    col = mix(col, float3(.62), text4(float4(23497., 31599., 0., 0.), 2., (float2(px, py) - float2((x0 + 6. / 8. * (x1 - x0) + 2.), H - 9.)) / GP));
+    col = mix(col, float3(.62), text4(float4(31215., 31599., 0., 0.), 2., (float2(px, py) - float2((x0 + 8. / 8. * (x1 - x0) - 2. - 7. * GP), H - 9.)) / GP));
+    // the unit, top right
+    col = mix(col, float3(.62), text4(float4(24557., 14478., 0., 0.), 2., (float2(px, py) - float2(x1 - 7. * GP, 3.)) / GP));
+    // doubles
+    for (int k = 0; k < 2; k++) {
+        bool show = !(k == 1 && audioLow.z < 1.5);
+        float ms = (k == 0) ? audioLow.x : audioLow.y;
+        float dx = x0 + (ms + 20.) / 80. * (x1 - x0);
+        float a = 1. - smoothstep(1., 2., abs(px - dx));
+        float3 c = (k == 0) ? float3(1., .55, .15) : float3(1., .8, .55);
+        if (show && py > 3. && py < H - 10.) col = mix(col, c, a);
+    }
+    // rounded corners (3 screen pixels), the panel's background outside them
+    float rr = 3. / UI_SCALE;
+    float2 q = abs(fc - float2(W, H) * .5) - (float2(W, H) * .5 - rr);
+    float cd = length(max(q, 0.)) - rr;
+    float3 panel = float3(mix(BG_TOP, BG_BOTTOM, clamp((DISPLAY_Y + fc.y) / 212., 0., 1.)));  // the panel behind
+    col = mix(col, panel, clamp(cd + .5, 0., 1.));
+    return half4(col, 1.);
+}

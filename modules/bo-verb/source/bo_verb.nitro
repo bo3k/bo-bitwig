@@ -1,0 +1,391 @@
+// bo Verb: a stereo FDN reverb for the Grid with three profiles, Plate, Room and Hall. Prototype.
+//
+// The Grid runs at 4 x the project rate. The reverb runs once per call, at the project rate: the input is
+// low-passed (4th-order Butterworth at 0.42 x the project rate) and every 4th frame taken; the wet signal is
+// interpolated back to the 4 frames. The output is fully wet: mix it with the dry signal in the Grid.
+//
+// Per project sample: input high-pass (30 Hz) -> pre-delay buffer -> early reflections (taps after the
+// pre-delay; Room and Hall) and 4 allpasses per channel (Diffusion) -> 8-line FDN: Hermite-interpolated,
+// slowly modulated reads, per-line damping, a normalised 8 x 8 Hadamard matrix (fast transform), input injection.
+// Damping: a first-order high shelf per line, g0 * (r * x + (1 - r) * lowpass(x)), with the lowpass at the
+// turnover fc. Below fc the decay time is Decay, above it the shorter high-frequency decay time (gain g0 * r);
+// |H| <= g0 everywhere, so the loop stays stable. Tone sets fc (1 .. 8 kHz) and the high-frequency decay.
+// Size scales the FDN lines and the reflections (0.5 .. 1.5 x; the lines glide to new lengths) and the decay
+// time (0.71 .. 1.41 x, 1 x at 50 %): a bigger room rings longer.
+// The display (bo_verb_display.sksl) gets the settings through ui and ui2.
+// Changing Mode fades the wet signal out, flushes the network and fades in again.
+//
+// Profile tables: profiles.py, written into this file by the builder (@TABLES@ below).
+// Bitwig does not zero large arrays: every read checks that its position has been written.
+component BoVerb
+{
+   const f32 PI = 3.141592653589793;
+   const i32 LINE_MAX = 175 * EC.samplerate / 1000 + 8;     // longest line 113 ms x 1.5 + modulation
+   const i32 PRE_MAX = 360 * EC.samplerate / 1000 + 8;      // pre-delay 250 ms + reflections up to 105 ms
+   const i32 AP_MAX = 15 * EC.samplerate / 1000 + 4;        // allpasses up to 13.2 ms
+
+   audio_inport f32<2>[4] input;
+   audio_inport f32 decay = 1.5;
+   audio_inport f32 size = 0.5;
+   audio_inport f32 predelay = 0.02;
+   audio_inport f32 tone = 0.5;
+   audio_inport f32 diffusion = 0.7;
+   audio_inport f32 width = 1.0;
+   audio_inport f32 drive = 1.0;
+   value_inport i32 mode = 0;
+   audio_outport f32<2>[4] output;
+   audio_outport f32<4> ui;          // display: decay (s), HF decay (s), mean line length (samples), rate
+   audio_outport f32<4> ui2;         // display: pre-delay (s), mode, early-reflection level, diffusion
+   audio_outport f32<4> ui3;         // display: damping turnover (Hz), size scale (0.5 .. 1.5)
+
+   // the knobs, copied in process: Nitro's functions do not see the ports
+   f32 p_decay = 1.5;
+   f32 p_size = 0.5;
+   f32 p_predelay = 0.02;
+   f32 p_tone = 0.5;
+   f32 p_diffusion = 0.7;
+   f32 p_width = 1.0;
+   i32 p_mode = 0;
+
+   // scalar state first, then the arrays
+   i32 ctl = 0;
+   i32 cur_mode = -1;
+   bool pending = false;
+   bool snap = false;
+   i32 flush = 0;
+   i32 pos = 0;
+   i32 pre_pos = 0;
+   i32 ap_pos = 0;
+   f32 filled = 0.0;
+   f32 wet_env = 0.0;
+   f32 pre_d = 0.0;
+   f32 g_ap = 0.0;
+   f32 st_t60 = 1.5;
+   f32 st_t60hf = 0.5;
+   f32 fc = 2800.0;
+   f32 g_lp = 0.1;
+   f32 st_s = 1.0;
+   f32 st_lm = 1000.0;
+   f32 og = 0.0;
+   f32 er_a = 0.0;
+   f32 er_level = 0.0;
+   f32 mod_amp = 0.0;
+   f32 a_hp = 0.0;
+   f32 a_len = 0.0;
+   f32 a_pre = 0.0;
+   f32 a_env = 0.0;
+   f32 c1a = 0.0;
+   f32 c2a = 0.0;
+   f32 c3a = 0.0;
+   f32 c1b = 0.0;
+   f32 c2b = 0.0;
+   f32 c3b = 0.0;
+   f32 ka = 0.0;
+   f32 kb = 0.0;
+   f32<2> s1a;
+   f32<2> s2a;
+   f32<2> s1b;
+   f32<2> s2b;
+   f32<2> xs;
+   f32<2> hp;
+   f32<2> er_lp;
+   f32<2> wet;
+   f32<2> wet_prev;
+
+   f32[8] len;
+   f32[8] target;
+   f32[8] zs;
+   f32[8] kg;
+   f32[8] kr;
+   f32[8] lps;
+   f32[8] phase;
+   f32[8] mod_w;
+   f32[8] h;
+   f32[12] er_t;
+   f32[12] er_g;
+   i32[8] ap_len;
+
+   f32<>[8 * LINE_MAX] lines;
+   f32<>[2 * PRE_MAX] pre;
+   f32<>[8 * AP_MAX] aps;
+
+//@TABLES@
+
+   f32 lineRead(i32 i, f32 d)
+   {
+      if (d + 3.0 > filled)
+         return 0.0;
+      f32 rp = pos.f32 - d;
+      if (rp < 0.0)
+         rp += LINE_MAX.f32;
+      i32 base = floor(rp).i32;
+      f32 f = rp - floor(rp);
+      i32 im1 = base - 1;
+      if (im1 < 0)
+         im1 += LINE_MAX;
+      i32 i1 = base + 1;
+      if (i1 >= LINE_MAX)
+         i1 -= LINE_MAX;
+      i32 i2 = i1 + 1;
+      if (i2 >= LINE_MAX)
+         i2 -= LINE_MAX;
+      i32 o = i * LINE_MAX;
+      f32 ym1 = lines[o + im1][0];
+      f32 y0 = lines[o + base][0];
+      f32 y1 = lines[o + i1][0];
+      f32 y2 = lines[o + i2][0];
+      f32 c1 = 0.5 * (y1 - ym1);
+      f32 c2 = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2;
+      f32 c3 = 0.5 * (y2 - ym1) + 1.5 * (y0 - y1);
+      return ((c3 * f + c2) * f + c1) * f + y0;
+   }
+
+   f32 preRead(i32 c, f32 d)
+   {
+      if (d + 2.0 > filled)
+         return 0.0;
+      f32 rp = pre_pos.f32 - d;
+      if (rp < 0.0)
+         rp += PRE_MAX.f32;
+      i32 base = floor(rp).i32;
+      f32 f = rp - floor(rp);
+      i32 i1 = base + 1;
+      if (i1 >= PRE_MAX)
+         i1 -= PRE_MAX;
+      i32 o = c * PRE_MAX;
+      return pre[o + base][0] * (1.0 - f) + pre[o + i1][0] * f;
+   }
+
+   f32 allpass(i32 idx, f32 v)
+   {
+      i32 m = ap_len[idx];
+      f32 wd = 0.0;
+      if (m.f32 + 1.0 <= filled)
+      {
+         i32 rp = ap_pos - m;
+         if (rp < 0)
+            rp += AP_MAX;
+         wd = aps[idx * AP_MAX + rp][0];
+      }
+      f32 w = v + g_ap * wd;
+      aps[idx * AP_MAX + ap_pos][0] = w;
+      return wd - g_ap * w;
+   }
+
+   void control()
+   {
+      f32 fs = EC.samplerate.f32;
+      i32 m = cur_mode;
+      f32 s = 0.5 + fmax(0.0, fmin(1.0, p_size));
+      // Size also scales the decay: 0.71 x (0 %) .. 1 x (50 %) .. 1.41 x (100 %)
+      f32 t60 = fmax(p_decay, 0.05) * pow(2.0, fmax(0.0, fmin(1.0, p_size)) - 0.5);
+      f32 t60_hf = t60 * fmin(1.0, 0.1 * pow(10.0, fmax(0.0, fmin(1.0, p_tone))) * hfFactor(m));
+      f32 lsum = 0.0;
+      for (i32 i = 0; i < 8; i++)
+      {
+         f32 d = lineMs(m, i) * s * fs * 0.001;
+         target[i] = d;
+         lsum += d;
+         f32 g0 = pow(10.0, -3.0 * d / (fs * t60));
+         f32 gn = pow(10.0, -3.0 * d / (fs * t60_hf));
+         kg[i] = g0;
+         kr[i] = gn / g0;
+         mod_w[i] = modMult(i) * modRate(m) * 2.0 * PI / fs;
+         ap_len[i] = (apMs(i) * fs * 0.001 + 0.5).i32;
+         if (ap_len[i] < 1)
+            ap_len[i] = 1;
+      }
+      for (i32 k = 0; k < 12; k++)
+      {
+         er_t[k] = erMs(m, k) * s * fs * 0.001;
+         er_g[k] = erGain(m, k);
+      }
+      if (snap)
+      {
+         for (i32 i = 0; i < 8; i++)
+         {
+            len[i] = target[i];
+            phase[i] = modPhase(i) * 2.0 * PI;
+         }
+         snap = false;
+      }
+      g_ap = fmax(0.0, fmin(1.0, p_diffusion)) * diffusionMax(m);
+      st_t60 = t60;
+      st_t60hf = t60_hf;
+      // damping turnover: 1 kHz (Tone 0) .. 8 kHz (Tone 100 %); one-pole TPT lowpass coefficient
+      fc = 1000.0 * pow(8.0, fmax(0.0, fmin(1.0, p_tone)));
+      f32 wc = PI * fmin(fc, 0.45 * fs) / fs;
+      f32 gc = sin(wc) / cos(wc);
+      g_lp = gc / (1.0 + gc);
+      st_lm = lsum * 0.125;
+      st_s = s;
+      og = outGain(m) * 0.45 * pow(lsum * 0.125 / (fs * 0.05), 0.5) * pow(1.0 / t60, 0.25);
+      er_a = 1.0 - exp(-2.0 * PI * erLowpass(m) / fs);
+      er_level = erLevel(m);
+      mod_amp = modDepth(m) * fs * 0.001;
+      a_hp = exp(-2.0 * PI * 30.0 / fs);
+      a_len = 1.0 - exp(-1.0 / (0.1 * fs));
+      a_pre = 1.0 - exp(-1.0 / (0.05 * fs));
+      a_env = 1.0 - exp(-1.0 / (0.005 * fs));
+      // decimation low-pass at the Grid's rate: 4th-order Butterworth at 0.42 x the project rate
+      f32 w = PI * 0.42 / 4.0;
+      f32 g = sin(w) / cos(w);
+      ka = 1.0 / 0.5411961;
+      kb = 1.0 / 1.3065630;
+      c1a = 1.0 / (1.0 + g * (g + ka));
+      c2a = g * c1a;
+      c3a = g * c2a;
+      c1b = 1.0 / (1.0 + g * (g + kb));
+      c2b = g * c1b;
+      c3b = g * c2b;
+   }
+
+   void step()
+   {
+      f32 fs = EC.samplerate.f32;
+      if (p_mode != cur_mode && !pending)
+         pending = true;
+      f32 wet_target = (pending || flush > 0) ? 0.0 : 1.0;
+      wet_env += (wet_target - wet_env) * a_env;
+      if (pending && (wet_env < 0.001 || cur_mode < 0))
+      {
+         cur_mode = p_mode;
+         if (cur_mode < 0)
+            cur_mode = 0;
+         if (cur_mode > 2)
+            cur_mode = 2;
+         pending = false;
+         flush = LINE_MAX;
+         snap = true;
+         control();
+         ctl = 1;
+      }
+      f32 fb = 1.0;
+      if (flush > 0)
+      {
+         fb = 0.0;
+         flush--;
+      }
+      for (i32 i = 0; i < 8; i++)
+         len[i] += (target[i] - len[i]) * a_len;
+      pre_d += (fmax(0.0, fmin(0.25, p_predelay)) * fs - pre_d) * a_pre;
+
+      // input high-pass, pre-delay buffer
+      f32<2> y = xs - hp;
+      hp = hp * <a_hp, a_hp> + xs * <1.0 - a_hp, 1.0 - a_hp>;
+      pre[pre_pos][0] = y[0];
+      pre[PRE_MAX + pre_pos][0] = y[1];
+
+      // pre-delay and early reflections
+      f32 dl = preRead(0, pre_d);
+      f32 dr = preRead(1, pre_d);
+      f32 el = 0.0;
+      f32 er = 0.0;
+      if (er_level > 0.0)
+      {
+         for (i32 k = 0; k < 6; k++)
+         {
+            el += er_g[k] * preRead(0, pre_d + er_t[k]);
+            er += er_g[k + 6] * preRead(1, pre_d + er_t[k + 6]);
+         }
+      }
+      er_lp = er_lp + (<el, er> - er_lp) * <er_a, er_a>;
+
+      // input diffusion
+      for (i32 j = 0; j < 4; j++)
+      {
+         dl = allpass(j, dl);
+         dr = allpass(j + 4, dr);
+      }
+
+      // FDN: read, damp, mix, write
+      for (i32 i = 0; i < 8; i++)
+      {
+         f32 r = lineRead(i, len[i] + mod_amp * sin(phase[i]));
+         phase[i] += mod_w[i];
+         if (phase[i] > 2.0 * PI)
+            phase[i] -= 2.0 * PI;
+         f32 v = (r - lps[i]) * g_lp;
+         f32 lp = v + lps[i];
+         lps[i] = lp + v;
+         zs[i] = kg[i] * (kr[i] * r + (1.0 - kr[i]) * lp);
+         h[i] = zs[i];
+      }
+//@HADAMARD@
+      f32 norm = 0.35355339 * fb;
+      f32 wl = 0.0;
+      f32 wr = 0.0;
+      for (i32 i = 0; i < 8; i++)
+      {
+         f32 inj = (i % 2 == 0) ? dl : dr;
+         lines[i * LINE_MAX + pos][0] = h[i] * norm + inSign(i) * inj + 1.0e-18;
+         wl += outL(i) * zs[i];
+         wr += outR(i) * zs[i];
+      }
+      wl = wl * og + er_level * er_lp[0];
+      wr = wr * og + er_level * er_lp[1];
+      f32 mid = 0.5 * (wl + wr) * wet_env;
+      f32 side = 0.5 * (wl - wr) * fmax(0.0, fmin(2.0, p_width)) * wet_env;
+      wet = <mid + side, mid - side>;
+
+      pos++;
+      if (pos >= LINE_MAX)
+         pos = 0;
+      pre_pos++;
+      if (pre_pos >= PRE_MAX)
+         pre_pos = 0;
+      ap_pos++;
+      if (ap_pos >= AP_MAX)
+         ap_pos = 0;
+      if (filled < PRE_MAX.f32)
+         filled += 1.0;
+   }
+
+   process
+   {
+      p_decay = decay;
+      p_size = size;
+      p_predelay = predelay;
+      p_tone = tone;
+      p_diffusion = diffusion;
+      p_width = width;
+      p_mode = mode;
+      if (ctl == 0)
+         control();
+      ctl++;
+      if (ctl >= 16)
+         ctl = 0;
+
+      f32<2> vdrive = <drive, drive>;
+      f32<2> two = <2.0, 2.0>;
+      for (i32 i = 0; i < 4; i++)
+      {
+         f32<2> x = input[i] * vdrive;
+         f32<2> v3 = x - s2a;
+         f32<2> v1 = <c1a, c1a> * s1a + <c2a, c2a> * v3;
+         f32<2> v2 = s2a + <c2a, c2a> * s1a + <c3a, c3a> * v3;
+         s1a = two * v1 - s1a;
+         s2a = two * v2 - s2a;
+         f32<2> u3 = v2 - s2b;
+         f32<2> u1 = <c1b, c1b> * s1b + <c2b, c2b> * u3;
+         f32<2> u2 = s2b + <c2b, c2b> * s1b + <c3b, c3b> * u3;
+         s1b = two * u1 - s1b;
+         s2b = two * u2 - s2b;
+         xs = u2;
+      }
+
+      step();
+
+      // fully wet: mix with the dry signal in the Grid (Blend, Mix)
+      for (i32 i = 0; i < 4; i++)
+      {
+         f32 t = (i + 1).f32 * 0.25;
+         output[i] = wet_prev + (wet - wet_prev) * <t, t>;
+      }
+      wet_prev = wet;
+      f32 fs = EC.samplerate.f32;
+      ui = <st_t60, st_t60hf, st_lm, fs>;
+      ui2 = <pre_d / fs, cur_mode.f32, er_level, g_ap>;
+      ui3 = <fc, st_s, 0.0, 0.0>;
+   }
+}

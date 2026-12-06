@@ -4,7 +4,7 @@
     "id": "master-bo",
     "name": "Interface: bo Master",
     "area": "Interface",
-    "version": "0.2.0-dev.3",
+    "version": "0.4.0",
     "author": "Bo",
     "description": "A panel beside the browser side with the master track's strip: VU meter, LUFS (from bo LUFS), fader, pan, peak and RMS meters with peak hold, and the master's inserts with their windows.",
     "homepage": "https://github.com/bo3k/bo-bitwig/tree/main/mods/bo-master",
@@ -33,11 +33,18 @@
       "owner": "dve",
       "name": "<init>",
       "descriptor": "()V"
+    },
+    "dve.MRY": {
+      "kind": "method",
+      "owner": "dve",
+      "name": "MRY",
+      "descriptor": "(LeoR;)Z"
     }
   },
   "hooks": [],
   "opens": [
     "drX.init",
+    "dve.MRY",
     "dve.cfM",
     "dve.init"
   ],

@@ -1,0 +1,14 @@
+// bo Artificial, Vari layout: the panel's background, the gradient (dark grey at the top to near black at the
+// bottom) with the lighter patches behind the buttons and dropdowns; no spool.
+uniform float4 audioLow;
+float3 patch(float2 p, float4 r, float3 g, float3 col) {
+    float2 q = abs(p - (r.xy + r.zw * .5)) - (r.zw * .5 - 2.);
+    float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - 2.;
+    return mix(g, col, clamp(d + .5, 0., 1.));
+}
+half4 main(float2 fc0) {
+    float2 fc = fc0 / UI_SCALE;
+    float3 col = float3(mix(BG_TOP, BG_BOTTOM, clamp(fc.y / 212., 0., 1.)));
+    // PATCHES
+    return half4(half3(col), 1.);
+}

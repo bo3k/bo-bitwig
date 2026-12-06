@@ -1,0 +1,113 @@
+// bo Verb: a waterfall of an impulse through the reverb with the current settings, drawn as Bitwig's
+// Wavetable draws its tables, as a cumulative spectral decay plot: the impulse at the back (top right), each
+// slice in front of it later in time and lower. Each slice is the level over frequency (20 Hz .. 20 kHz,
+// log, left to right), 0 .. -60 dB. Where a slice is at -60 dB nothing is drawn.
+// Time: first the early part in detail, 8 slices every 25 ms (25 .. 200 ms; packed closer, drawn brighter),
+// then 20 slices every 0.5 s (0.5 .. 10 s).
+// Model (as bo_verb.nitro): pre-delay; early reflections (Room, Hall) from the first to the last tap, times
+// scaled by Size; the late field building up over about one mean line length (Size, Diffusion); a decay per
+// frequency from the lines' damping (a first-order high shelf: the decay time below the turnover, the
+// shorter high-frequency decay above it). The decay time already includes Size's scaling.
+// Echo density: while the echoes are still sparse, a short window over them has a rippled spectrum (a comb).
+// Its depth falls with Diffusion (smooth at 100 %) and over the first few mean line lengths as the echoes
+// thicken; its spacing is 1 / (a quarter of the mean line length), so it follows Size. Where the ripple would
+// be finer than the pixels it is faded out.
+// audioLow:    decay time (s), high-frequency decay time (s), mean line length (samples), project rate
+// audioMedium: pre-delay (s), mode (0 Plate, 1 Room, 2 Hall), early-reflection level, diffusion coefficient
+// audioHigh:   damping turnover (Hz), size scale (0.5 .. 1.5)
+//
+// Colour: as the other bo modules, opaque dark with alpha = 1 - colour coverage over tiles in the module's
+// colour (a drawing cannot read it).
+uniform float4 audioLow;
+uniform float4 audioMedium;
+uniform float4 audioHigh;
+
+const float DARK = .102;          // 26/255: the grey behind the native Spectrum and Delay displays
+const int NE = 8;                 // early slices, every 25 ms
+const int NL = 20;                // late slices, every 0.5 s
+const int N = NE + NL;
+const float EARLY_DEPTH = .24;    // share of the depth for the early slices
+const float FLOOR = -60.;
+
+float levelDb(float f, float t) {
+    float t60 = max(audioLow.x, .05);
+    float t60hf = max(audioLow.y, .01);
+    float lm = max(audioLow.z, 1.);
+    float fs = max(audioLow.w, 8000.);
+    float pre = audioMedium.x;
+    float mode = audioMedium.y;
+    float er = audioMedium.z;
+    float tau = t - pre;
+    if (tau < 0.) {
+        return FLOOR;
+    }
+    // per-pass damping filter of the mean line, and the decay rate it gives (dB per second)
+    float g0 = pow(10., -3. * lm / (fs * t60));
+    float gn = pow(10., -3. * lm / (fs * t60hf));
+    float r = gn / g0;
+    float fc = clamp(audioHigh.x, 100., .45 * fs);
+    float wf = 3.1415927 * min(f, .49 * fs) / fs;
+    float wc = 3.1415927 * fc / fs;
+    float x = (sin(wf) / cos(wf)) / (sin(wc) / cos(wc));
+    float h = g0 * sqrt((1. + r * r * x * x) / (1. + x * x));
+    float rate = -20. * log(max(h, 1e-9)) / 2.3025851 * fs / lm;
+    // build-up of the late field: about one mean line length (scales with Size), faster with more diffusion
+    float kb = mode < .5 ? .2 : (mode < 1.5 ? .8 : .9);
+    float tb = kb * lm / fs * (1.2 - audioMedium.w);
+    float late = (1. - exp(-tau / max(tb, .001))) * pow(10., -rate * tau / 20.);
+    // early reflections (profiles.py: Room 3.1 .. 24.9 ms, Hall 11.3 .. 69.7 ms, times x Size), low-passed
+    float sz = max(audioHigh.y, .5);
+    float e0 = (mode < 1.5 ? .0031 : .0113) * sz;
+    float e1 = (mode < 1.5 ? .0249 : .0697) * sz;
+    float env = tau < e0 ? 0. : (tau <= e1 ? 1. : exp(-(tau - e1) / .008));
+    float fe = mode < 1.5 ? 7000. : 5000.;
+    float erl = er * env / sqrt(1. + (f / fe) * (f / fe));
+    float hp = f / sqrt(f * f + 900.);                   // the 30 Hz input high-pass
+    // sparse echoes: a comb ripple, deeper with less diffusion, gone as the echoes thicken
+    float dmax = mode < .5 ? .75 : (mode < 1.5 ? .55 : .70);   // profiles.py DIFFUSION_MAX
+    float dn = clamp(audioMedium.w / dmax, 0., 1.);          // the Diffusion knob, 0 .. 1
+    float gap = .25 * lm / fs;                           // echo spacing (s)
+    float sparse = (1. - dn) * exp(-tau / (2. * lm / fs));
+    float px = max(iResolution.x * .62, 1.);             // a slice's width in pixels
+    float hzPerPx = f * 6.9077553 / px;                  // log axis: 20 Hz .. 20 kHz across the slice
+    float visible = clamp((1. / gap) / (3. * hzPerPx) - 1., 0., 1.);
+    float ph = 6.2831853 * fract(t * 13.7);
+    float comb = 1. - .85 * sparse * visible * (.5 - .5 * cos(6.2831853 * f * gap + ph));   // notches only
+    return 20. * log(max((late * .7 + erl) * hp * comb, 1e-6)) / 2.3025851;
+}
+
+half4 main(float2 p) {
+    float2 size = max(iResolution.xy, float2(1.));
+    float sw = size.x * .70;                    // a slice's width
+    float sh = size.y * .50;                    // a slice's height (0 .. -60 dB)
+    float dx = size.x - sw - 2.;                // depth: back slice top right, front slice bottom left
+    float dy = size.y - sh - 3.;
+
+    float colA = 0.;
+    for (int i = 0; i < N; i++) {               // back to front: a slice hides what is behind it
+        bool early = i < NE;
+        float d = early ? float(i) / float(NE) * EARLY_DEPTH          // 0 = back (the impulse), 1 = front
+                        : EARLY_DEPTH + (1. - EARLY_DEPTH) * float(i - NE) / float(NL - 1);
+        float t = early ? .025 * float(i + 1) : .5 * float(i - NE + 1);   // one time step per slice
+        float x0 = 1. + (1. - d) * dx;
+        float yb = size.y - 2. - (1. - d) * dy;
+        float u = (p.x - x0) / sw;
+        if (u >= 0. && u <= 1.) {
+            float f = 20. * pow(1000., u);
+            float f2 = 20. * pow(1000., u + 1. / sw);
+            float l = clamp(levelDb(f, t), FLOOR, 0.);
+            float l2 = clamp(levelDb(f2, t), FLOOR, 0.);
+            float y = yb - sh * (l - FLOOR) / (-FLOOR);
+            float y2 = yb - sh * (l2 - FLOOR) / (-FLOOR);
+            float sl = y2 - y;
+            float dist = abs(p.y - y) / sqrt(1. + sl * sl);
+            float alive = clamp((max(l, l2) - FLOOR) / 3., 0., 1.);
+            if (p.y > y && p.y <= yb + .5 && alive > 0.) {
+                colA = early ? .15 : .12 * mix(1., .6, d);   // the slice's face: hides the slices behind
+            }
+            colA = max(colA, clamp(1.1 - dist, 0., 1.) * alive * (early ? 1. : mix(.85, .4, d)));
+        }
+    }
+    float a = 1. - colA;
+    return half4(DARK * a, DARK * a, DARK * a, a);
+}

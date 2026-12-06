@@ -1,0 +1,103 @@
+// bo Artificial: the panel background (near black) and the spool at the right edge, its left half showing,
+// drawn after a reel render (diffuse grey face, three windows wide at the rim, a dark hub ring with
+// three keys, six screws; no label), with the big static specular of the reference (Version 3)
+// composited over it. It turns with audioLow.x (radians, from the DSP: running while
+// there is sound, faster or slower with the doubles' varispeed movement). The specular stays with the
+// light; the bevels of the windows are lit from the upper left.
+uniform float4 audioLow;
+// Bitwig passes screen pixels; UI_SCALE (the interface scale, set at build time) turns them into
+// panel pixels at 100 % (4 per unit)
+const float SC = 4. * UI_SCALE;
+const float CX = 552., CY = 106., R = 96.;      // the right edge, the middle, 24 units
+
+float sdTrap(float2 p, float r1, float r2, float he) {
+    float2 k1 = float2(r2, he), k2 = float2(r2 - r1, 2. * he);
+    p.x = abs(p.x);
+    float2 ca = float2(p.x - min(p.x, (p.y < 0.) ? r1 : r2), abs(p.y) - he);
+    float2 cb = p - k1 + k2 * clamp(dot(k1 - p, k2) / dot(k2, k2), 0., 1.);
+    float s = (cb.x < 0. && ca.y < 0.) ? -1. : 1.;
+    return s * sqrt(min(dot(ca, ca), dot(cb, cb)));
+}
+// distance to the nearest window (< 0 inside), u in the spool's own frame
+float windows(float2 u) {
+    float d = 1e9;
+    for (int k = 0; k < 3; k++) {
+        float a = float(k) * 2.0943951;
+        float c = cos(a), s = sin(a);
+        float wx = u.x * c + u.y * s, wy = -u.x * s + u.y * c;
+        d = min(d, sdTrap(float2(wx, -wy - .64 * R), .06 * R, .23 * R, .17 * R) - .05 * R);
+    }
+    return d;
+}
+// a lighter rounded patch behind a button or dropdown (r: x, y, w, h in panel pixels; g: its grey)
+float3 patch(float2 p, float4 r, float3 g, float3 col) {
+    float2 q = abs(p - (r.xy + r.zw * .5)) - (r.zw * .5 - 2.);
+    float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - 2.;
+    return mix(g, col, clamp(d + .5, 0., 1.));
+}
+
+half4 main(float2 fc0) {
+    float2 fc = fc0 / UI_SCALE;
+    float3 bg = float3(mix(BG_TOP, BG_BOTTOM, clamp(fc.y / 212., 0., 1.)));   // the panel's gradient
+    float2 d = fc - float2(CX, CY);
+    float r = length(d);
+    if (r > R + 14.) {                                   // the plain background away from the spool
+        float3 col = bg;
+    // PATCHES
+        return half4(half3(col), 1.);
+    }
+    float ang = -audioLow.x;                     // counter-clockwise
+    float ca = cos(-ang), sa = sin(-ang);
+    float2 u = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);
+    float3 col = bg;
+    float w = windows(u);
+    float2 L = float2(-.6, -.8);
+    if (r < R && w > 0.) {
+        float shade = .60 + .05 * dot(d, L) / R;
+        col = float3(shade, shade, shade * 1.01);
+        // window bevels: lit where the edge faces the light, darker where it faces away
+        if (w < 2.5) {
+            float e = .7;
+            float2 g = float2(windows(u + float2(e, 0.)) - windows(u - float2(e, 0.)),
+                              windows(u + float2(0., e)) - windows(u - float2(0., e)));
+            // the gradient is in the spool's frame: turn it back to the screen's
+            g = float2(g.x * ca + g.y * sa, -g.x * sa + g.y * ca);
+            float facing = -dot(normalize(g + 1e-6), L);
+            col *= 1. + .35 * facing;
+        }
+        // screws
+        for (int k = 0; k < 6; k++) {
+            float a = float(k) * 1.0471976 + .5235988;
+            if (length(u - .46 * R * float2(cos(a), sin(a))) < .022 * R) col = float3(.42, .42, .43);
+        }
+    }
+    // hub: dark ring, hole, three keys
+    if (r < .40 * R && r > .29 * R) col = float3(.36, .36, .37);
+    if (r <= .29 * R) {
+        col = bg;
+        for (int k = 0; k < 3; k++) {
+            float a = float(k) * 2.0943951 + 1.5707963;
+            float2 kd = float2(cos(a), sin(a));
+            float along = dot(u, kd), across = abs(-u.x * kd.y + u.y * kd.x);
+            if (along > .22 * R && across < .025 * R) col = float3(.30, .30, .31);
+        }
+    }
+    // antialiased rim
+    float edge = clamp(R - r + .5, 0., 1.);
+    col = mix(bg, col, edge);
+    // the big static specular, fitted to the reference render (Version 3): centred at the upper left
+    // (-140 deg), about +-30 deg wide, strongest from the rim in to ~70 % of the radius and gone near the
+    // hub; only on the face (not through the windows or the hole), screen-blended onto the turning face;
+    // a soft glow just outside the rim
+    float th = atan(d.y, d.x);
+    float dth = th + 2.44;
+    dth = dth - 6.2831853 * floor((dth + 3.1415927) / 6.2831853);   // wrapped: no seam at +-180 deg
+    float hl = exp(-pow(dth / .55, 2.));
+    bool onface = r < R && w > 0. && r > .40 * R;
+    if (onface) {
+        float h = .92 * hl * smoothstep(.35 * R, .85 * R, r);
+        col = 1. - (1. - col) * (1. - h);
+    }
+    if (r >= R) col += float3(.35 * exp(-(r - R) / (.045 * R)) * hl);
+    return half4(half3(clamp(col, 0., 1.)), 1.);
+}

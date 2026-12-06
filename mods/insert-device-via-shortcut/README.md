@@ -28,7 +28,7 @@ Either version has to be installed and scanned by Bitwig. If it isn't, the actio
 
 ## Requirements
 
-- Bitwig Studio 6.1.4 (Windows x64).
+- Bitwig Studio 6.1.4 (Windows x64); runs on 6.1.7 and 6.1.10.
 - Framework: Actions and Menus (`action-menu-composition-framework`) 0.7.0-dev.1 or later.
 
 ## Log

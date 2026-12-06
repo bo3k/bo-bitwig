@@ -158,7 +158,9 @@ final class MasterBoWidget extends dve implements drv {
                     + eLY(SPEC_FREQ_ROW) + eLY(SPEC_STRIP);
         }
         model.sonoOn = sonoPartH > 0 && !sonoCollapsed;
-        if (model.scopeFound) gonioH = gonioCollapsed ? eLY(VU_BAR) : Math.max(eLY(80), Math.min(width * 0.75, eLY(170))) + eLY(SPEC_STRIP);
+        if (model.scopeFound) gonioH = gonioCollapsed ? eLY(VU_BAR)
+                : (model.scopeMode == 1 ? Math.max(eLY(110), Math.min(width * 0.9, eLY(220))) // the Stereo Tree: taller, for its frequencies
+                                        : Math.max(eLY(80), Math.min(width * 0.75, eLY(170)))) + eLY(SPEC_STRIP);
         int parts = (specOwnH > 0 ? 1 : 0) + (sonoPartH > 0 ? 1 : 0) + (gonioH > 0 ? 1 : 0);
         specH = specOwnH + sonoPartH + gonioH + Math.max(0, parts - 1) * eLY(6);
         return specH > 0 ? eLY(6) + specH : 0;
@@ -308,13 +310,20 @@ final class MasterBoWidget extends dve implements drv {
     private long sonoSeen = -1, sonoLastNanos;
     private double sonoDue;                         // rows owed (fractional)
     private final double[] sonoPeak = new double[MasterBoModel.CURVE_N];
+    // easing between the analyser's frames: each new frame is reached over about as many rows as
+    // there were since the last one (sonoSegRows), from the row last drawn (sonoFrom) to the frame (sonoTo)
+    private final double[] sonoFrom = new double[MasterBoModel.CURVE_N], sonoTo = new double[MasterBoModel.CURVE_N];
+    private final double[] sonoShown = new double[MasterBoModel.CURVE_N], sonoRow = new double[MasterBoModel.CURVE_N];
+    private boolean sonoFresh;
+    private double sonoSegRows = 1;
+    private int sonoSegPos, sonoSinceFresh;
     private boolean sonoFailed;
     private iok[] sonoRamp;
     private int sonoRampOf = -1;
-    private static final int SONO_STEPS = 64;
+    private static final int SONO_STEPS = 128;
     private static final iok BLACK = iok.cfM(0, 0, 0);
 
-    /** The gradient (0 Orange, 1 B/W, 2 Magma), from the face at the bottom of the range, in SONO_STEPS steps. */
+    /** The gradient (0 Bitwig, 1 B/W, 2 Magma), from the face at the bottom of the range, in SONO_STEPS steps. */
     private iok sonoRampFace;
 
     private iok[] sonoRamp(int gradient, iok face) {
@@ -328,7 +337,7 @@ final class MasterBoWidget extends dve implements drv {
             case 2 -> { at = new double[] {0, 0.13, 0.25, 0.38, 0.5, 0.63, 0.75, 0.88, 1};            // Magma (as matplotlib's)
                         stop = new iok[] {BLACK, iok.cfM(28, 16, 68), iok.cfM(79, 18, 123), iok.cfM(129, 37, 129), iok.cfM(181, 54, 122),
                                           iok.cfM(229, 80, 100), iok.cfM(251, 135, 97), iok.cfM(254, 194, 135), iok.cfM(252, 253, 191)}; }
-            default -> { iok accent = theme("Accent (default)", ACCENT);                                // Orange: Bitwig's accent, up to white
+            default -> { iok accent = theme("Accent (default)", ACCENT);                                // Bitwig: its accent, up to white
                          at = new double[] {0, 0.35, 0.7, 0.88, 1};
                          stop = new iok[] {BLACK, BLACK.cfM(accent, 0.35F), accent, accent.cfM(iok.cfM(255, 255, 255), 0.5F), iok.cfM(255, 255, 255)}; }
         }
@@ -377,6 +386,7 @@ final class MasterBoWidget extends dve implements drv {
             double gx = Math.round(specX + eLY(3)), gy = Math.round(y + eLY(4));
             double gw = Math.round(specX + specW - eLY(3)) - gx, gh = Math.round(partH - strip - freqRow - eLY(4));
             paintSonoPicture(g, gx, gy, gw, gh);
+            sonoGeom = new double[] {gx, gy, gw, gh};
             // the frequency lines over it, as the spectrum's (faint: the picture stays readable)
             for (double hz : SPEC_GRID_HZ) {
                 double x = Math.round(gx + gw * Math.log(hz / 20) / Math.log(1000));
@@ -400,6 +410,7 @@ final class MasterBoWidget extends dve implements drv {
             double gx = Math.round(specX + eLY(3) + labelW), gy = Math.round(y + eLY(4));
             double gw = Math.round(specX + specW - eLY(3)) - gx, gh = Math.round(partH - strip - eLY(6));
             paintSonoPicture(g, gx, gy, gw, gh);
+            sonoGeom = new double[] {gx, gy, gw, gh};
             // the frequency lines over it, as the spectrum's (faint: the picture stays readable)
             for (double hz : SPEC_GRID_HZ) {
                 double yc = Math.round(gy + gh * (1 - Math.log(hz / 20) / Math.log(1000)));
@@ -451,6 +462,12 @@ final class MasterBoWidget extends dve implements drv {
         g.cfM(font);
     }
 
+    // the rows shown (newest at sonoHistHead), for the readout
+    private static final int SONO_HIST = 2048;
+    private final double[][] sonoHist = new double[SONO_HIST][MasterBoModel.CURVE_N];
+    private int sonoHistHead, sonoHistCount;
+    private double[] sonoGeom; // gx, gy, gw, gh of the last drawn spectrogram picture
+
     private void paintSonoPicture(SYo g, double x, double y, double w, double h) {
         if (sonoFailed) {
             g.cfM(x + eLY(4), y + eLY(14), "Spectrogram unavailable", iok.cfM(200, 200, 200));
@@ -479,13 +496,21 @@ final class MasterBoWidget extends dve implements drv {
                 sonoSeen = -1;
                 sonoDue = 0;
                 java.util.Arrays.fill(sonoPeak, -200);
+                java.util.Arrays.fill(sonoFrom, -200);
+                java.util.Arrays.fill(sonoTo, -200);
+                java.util.Arrays.fill(sonoShown, -200);
+                sonoFresh = false;
+                sonoSegRows = 1;
+                sonoSegPos = sonoSinceFresh = 0;
+                sonoHistCount = 0;
             }
             long now = System.nanoTime();
             double dt = sonoLastNanos == 0 ? 0 : Math.min(0.25, (now - sonoLastNanos) / 1e9);
             sonoLastNanos = now;
-            if (model.sonoFrame != sonoSeen) { // fresh values: each point keeps its highest until the next row
+            if (model.sonoFrame != sonoSeen) { // a fresh analyser frame: each point keeps its highest until the next row
                 sonoSeen = model.sonoFrame;
                 for (int p = 0; p < sonoPeak.length; p++) sonoPeak[p] = Math.max(sonoPeak[p], model.sonoCurve[p]);
+                sonoFresh = true;
             }
             if (model.engineOn) sonoDue += dt * MasterBoModel.SONO_SPEEDS[model.sonoSpeed]; // no audio engine: it stands still
             else sonoDue = 0;
@@ -497,31 +522,55 @@ final class MasterBoWidget extends dve implements drv {
                 if (left) sonoA.MRY(s, -rows, 0);
                 else sonoA.MRY(s, 0, rows);
                 int len = left ? ih : iw;
-                int runStart = 0, runStep = -1;
-                for (int px = 0; px <= len; px++) {
-                    int step = -2;
-                    if (px < len) {
-                        // the picture is log in frequency, as the curve's points (Left: 20 kHz at the top)
-                        double p = (left ? (len - 1 - px) : px) / (double) (len - 1) * (n - 1);
-                        int i0 = (int) Math.floor(p), i1 = Math.min(n - 1, i0 + 1);
-                        double v = sonoPeak[i0] + (p - i0) * (sonoPeak[i1] - sonoPeak[i0]);
-                        double f = (v - (SPEC_TOP_DB - SPEC_RANGE_DB)) / SPEC_RANGE_DB;
-                        step = (int) Math.round(Math.max(0, Math.min(1, f)) * (SONO_STEPS - 1));
+                for (int k = 0; k < rows; k++) { // oldest first; the newest at the top (Left: at the right)
+                    if (sonoFresh) { // a new frame: ease to it from what is shown
+                        sonoFresh = false;
+                        System.arraycopy(sonoShown, 0, sonoFrom, 0, n);
+                        System.arraycopy(sonoPeak, 0, sonoTo, 0, n);
+                        java.util.Arrays.fill(sonoPeak, -200);
+                        sonoSegRows = Math.max(1, Math.min(8, 0.7 * sonoSegRows + 0.3 * Math.max(1, sonoSinceFresh)));
+                        sonoSegPos = 0;
+                        sonoSinceFresh = 0;
                     }
-                    if (step != runStep) {
-                        if (runStep >= 0 && px > runStart) {
-                            if (left) rect(s, iw - rows, runStart, rows, px - runStart, ramp[runStep]);
-                            else rect(s, runStart, 0, px - runStart, rows, ramp[runStep]);
+                    sonoSinceFresh++;
+                    sonoSegPos++;
+                    double t = Math.min(1, sonoSegPos / sonoSegRows);
+                    double floor = SPEC_TOP_DB - SPEC_RANGE_DB - 1; // below the range (silence included): the face
+                    for (int p = 0; p < n; p++) {
+                        double from = Math.max(floor, sonoFrom[p]), to = Math.max(floor, sonoTo[p]);
+                        sonoRow[p] = from + (to - from) * t;
+                    }
+                    System.arraycopy(sonoRow, 0, sonoShown, 0, n);
+                    int at = left ? iw - rows + k : rows - 1 - k;
+                    int runStart = 0, runStep = -1;
+                    for (int px = 0; px <= len; px++) {
+                        int step = -2;
+                        if (px < len) {
+                            // the picture is log in frequency, as the curve's points (Left: 20 kHz at the top)
+                            double p = (left ? (len - 1 - px) : px) / (double) (len - 1) * (n - 1);
+                            int i0 = (int) Math.floor(p), i1 = Math.min(n - 1, i0 + 1);
+                            double v = sonoRow[i0] + (p - i0) * (sonoRow[i1] - sonoRow[i0]);
+                            double f = (v - (SPEC_TOP_DB - SPEC_RANGE_DB)) / SPEC_RANGE_DB;
+                            step = (int) Math.round(Math.max(0, Math.min(1, f)) * (SONO_STEPS - 1));
                         }
-                        runStart = px;
-                        runStep = step;
+                        if (step != runStep) {
+                            if (runStep >= 0 && px > runStart) {
+                                if (left) rect(s, at, runStart, 1, px - runStart, ramp[runStep]);
+                                else rect(s, runStart, at, px - runStart, 1, ramp[runStep]);
+                            }
+                            runStart = px;
+                            runStep = step;
+                        }
                     }
+                    // the readout's memory: one row per pixel, newest last
+                    sonoHistHead = (sonoHistHead + 1) % SONO_HIST;
+                    System.arraycopy(sonoRow, 0, sonoHist[sonoHistHead], 0, n);
+                    sonoHistCount = Math.min(SONO_HIST, sonoHistCount + 1);
                 }
                 s.iy_();
                 com.bitwig.graphics.qc1 swap = sonoA;
                 sonoA = sonoB;
                 sonoB = swap;
-                java.util.Arrays.fill(sonoPeak, -200);
             }
             sonoA.MRY(g, x, y);
         } catch (Throwable failure) {
@@ -640,6 +689,7 @@ final class MasterBoWidget extends dve implements drv {
     private boolean hoverLogged;
 
     private void hoverAt(double x, double y) {
+        noteHover(x, y, "move");
         if (popupMacro < 0) return;
         if (!hoverLogged) { hoverLogged = true; MasterBoModel.debug("hover events arrive"); }
         double h = popupNames.length * popupItemH + eLY(4);
@@ -790,6 +840,10 @@ final class MasterBoWidget extends dve implements drv {
         slopeHits.clear();
         specMoveHit = null;
         gonioMoveHit = null;
+        gonioModeHit = null;
+        specGeom = null;
+        treeGeom = null;
+        sonoGeom = null;
         if (specOwnH > 0) paintSpectrumOwn(g, font, text, ascent);
         sonoMoveHit = null;
         sonoHits.clear();
@@ -812,7 +866,7 @@ final class MasterBoWidget extends dve implements drv {
     private void paintGonio(SYo g, Hpk font, iok text, double ascent, double y, boolean withSwitch) {
         if (gonioCollapsed) { // folded: a bar, as the VU's and the spectrum's
             rect(g, specX, y, specW, gonioH, text.cfM(0.06F));
-            g.cfM(specX + eLY(8), y + (gonioH + ascent) / 2 - 1, "Goniometer", text.cfM(0.7F));
+            g.cfM(specX + eLY(8), y + (gonioH + ascent) / 2 - 1, model.scopeMode == 1 ? "Stereo Tree" : "Goniometer", text.cfM(0.7F));
             double sw = eLY(VU_MOVE), ix = specX + specW - sw - eLY(2);
             triangle(g, ix + sw / 2, y + gonioH / 2, specLow, theme("Accent (default)", ACCENT));
             gonioMoveHit = new double[] {ix, y, sw, gonioH};
@@ -824,6 +878,16 @@ final class MasterBoWidget extends dve implements drv {
         double strip = eLY(SPEC_STRIP);
         double h = gonioH - strip;
         rect(g, specX, y, specW, gonioH, face);
+        if (model.scopeMode == 1) paintTree(g, font, text, y, h);
+        else paintGonioPlot(g, font, text, y, h);
+        paintGonioStrip(g, font, text, y, withSwitch);
+    }
+
+    private double[] gonioModeHit;
+
+    private void paintGonioPlot(SYo g, Hpk font, iok text, double y, double h) {
+        iok orange = theme("Accent (default)", ACCENT);
+        iok grid = text.cfM(0.10F);
         double cx = Math.round(specX + specW / 2), cy = Math.round(y + h / 2);
         double r = Math.min(specW, h) / 2 - eLY(6);
         // the axes (mid, side) and the diagonals (L, R)
@@ -855,6 +919,120 @@ final class MasterBoWidget extends dve implements drv {
                 rect(g, left, top, right - left, bottom - top, orange.cfM((float) (0.95 * (1 - Math.exp(-2.5 * v)))));
             }
         }
+        g.cfM(font);
+    }
+
+    /**
+     * The Stereo Tree: frequency up (20 Hz at the bottom, 20 kHz at the top, log), the pan across (L at
+     * the left, centre in the middle, R at the right). For each frequency a filled band shows how wide it
+     * is (its L/R correlation) around where it sits; a line shows where it sits (its equal-power pan).
+     * Both fade with the level; where L and R stay out of phase the band turns red.
+     */
+    private double[] treeGeom; // gx, gy, gw, gh of the last drawn tree (for the readout)
+
+    private void paintTree(SYo g, Hpk font, iok text, double y, double h) {
+        treeGeom = null;
+        iok orange = theme("Accent (default)", ACCENT);
+        iok red = theme("Meter Clipping", RED);
+        Hpk tiny = tinyFont(font);
+        double ta = tiny.cfM().cfM();
+        g.cfM(tiny);
+        iok labelInk = text.cfM(0.8F);
+        double labelW = tiny.cfM("20k").IwV() + eLY(4);
+        double gx = Math.round(specX + eLY(3) + labelW), gy = Math.round(y + eLY(4) + ta + eLY(2));
+        double gw = Math.round(specX + specW - eLY(6)) - gx, gh = Math.round(y + h - eLY(4)) - gy;
+        if (gw < 10 || gh < 10) { g.cfM(font); return; }
+        treeGeom = new double[] {gx, gy, gw, gh};
+        // L, C, R above the plot
+        g.cfM(gx, gy - eLY(2), "L", labelInk);
+        g.cfM(gx + gw / 2 - tiny.cfM("C").IwV() / 2, gy - eLY(2), "C", labelInk);
+        g.cfM(gx + gw - tiny.cfM("R").IwV(), gy - eLY(2), "R", labelInk);
+        // the frequency lines and labels (as the spectrogram's Left orientation)
+        double logSpan = Math.log(MasterBoModel.TREE_HIGH / MasterBoModel.TREE_LOW);
+        for (double hz : SPEC_GRID_HZ) {
+            double yc = Math.round(gy + gh * (1 - Math.log(hz / MasterBoModel.TREE_LOW) / logSpan));
+            rect(g, gx, Math.min(yc, gy + gh - 1), gw, 1, text.cfM(specDecade(hz) ? 0.12F : 0.05F));
+        }
+        double lastTop = 1e9;
+        for (int i = 0; i < SPEC_LABEL_HZ.length; i++) {
+            double yc = Math.round(gy + gh * (1 - Math.log(SPEC_LABEL_HZ[i] / MasterBoModel.TREE_LOW) / logSpan));
+            String label = SPEC_LABELS[i];
+            double lw = tiny.cfM(label).IwV();
+            double base = Math.max(gy + ta, Math.min(gy + gh, yc + ta / 2));
+            if (base > lastTop - eLY(2)) continue;
+            g.cfM(gx - eLY(3) - lw, base, label, labelInk);
+            lastTop = base - ta;
+        }
+        // the centre and the half-way lines
+        rect(g, Math.round(gx + gw / 2), gy, 1, gh, text.cfM(0.16F));
+        rect(g, Math.round(gx + gw / 4), gy, 1, gh, text.cfM(0.06F));
+        rect(g, Math.round(gx + gw * 3 / 4), gy, 1, gh, text.cfM(0.06F));
+        // the rows' values at each pixel row (row 0 at the top), interpolated: a smooth outline
+        int rows = MasterBoModel.TREE_ROWS;
+        int ph = (int) Math.round(gh);
+        double[] cx = new double[ph + 1], lx = new double[ph + 1], rx = new double[ph + 1], lv = new double[ph + 1], rho = new double[ph + 1];
+        double mid = gx + gw / 2, halfW = gw / 2;
+        for (int k = 0; k <= ph; k++) {
+            double r = k / (double) ph * rows - 0.5;
+            int r0 = (int) Math.floor(r), r1 = r0 + 1;
+            double t = r - r0;
+            r0 = Math.max(0, Math.min(rows - 1, r0)); r1 = Math.max(0, Math.min(rows - 1, r1));
+            double pan = model.treePan[r0] * (1 - t) + model.treePan[r1] * t;
+            double hw = model.treeHalf[r0] * (1 - t) + model.treeHalf[r1] * t;
+            double lev = model.treeLevel[r0] * (1 - t) + model.treeLevel[r1] * t;
+            rho[k] = model.treeRho[r0] * (1 - t) + model.treeRho[r1] * t;
+            // as the reference: everything sits on the centre line and pulls away from it with its level
+            // (relative to the loudest), so faint content (a tone's leakage) hardly moves the line
+            double weight = model.treeWeight[r0] * (1 - t) + model.treeWeight[r1] * t;
+            pan *= weight;
+            hw *= weight;
+            double minHalf = weight > 0.05 ? 0.012 : 0;       // a hairline for a mono or one-sided band
+            cx[k] = mid + pan * halfW;
+            lx[k] = Math.max(gx, mid + (pan - Math.max(hw, minHalf)) * halfW);
+            rx[k] = Math.min(gx + gw, mid + (pan + Math.max(hw, minHalf)) * halfW);
+            lv[k] = lev;
+        }
+        // the band: one filled outline (up the left edge, down the right edge), as bright as the overall level
+        double meanLev = 0;
+        for (double v : lv) meanLev += v;
+        meanLev /= lv.length;
+        boolean anyLevel = true; // the outline and the line always (the line on the centre in silence); meanLev: unused
+        if (anyLevel) {
+            g.MRY(lx[ph], gy + ph);
+            for (int k = ph; k >= 0; k--) g.cfM(lx[k], gy + k);
+            for (int k = 0; k <= ph; k++) g.cfM(rx[k], gy + k);
+            g.Hnt(orange.cfM(0.30F));
+            g.wGc(); // fill
+            // each pixel row: a little more glow where it is loud, red where L and R stay out of phase
+            for (int k = 0; k < ph; k++) {
+                if (lv[k] <= 0.01) continue;
+                double w = rx[k] - lx[k];
+                if (w <= 0) continue;
+                float glow = (float) (0.22 * Math.pow(lv[k], 2));
+                if (rho[k] < -0.4) rect(g, lx[k], gy + k, w, 1, red.cfM((float) Math.min(0.75, 0.3 + 0.6 * (-rho[k] - 0.4))));
+                else if (glow > 0.01) rect(g, lx[k], gy + k, w, 1, orange.cfM(glow));
+            }
+            // the pan line
+            iok lineInk = orange.cfM(iok.cfM(255, 255, 255), 0.45F); // a light orange
+            int k0 = -1;
+            for (int k = 0; k <= ph; k++) {
+                boolean on = true;                                 // the line runs the whole height (on the centre where there is nothing)
+                if (on && k0 < 0) { g.MRY(cx[k], gy + k); k0 = k; }
+                else if (on) g.cfM(cx[k], gy + k);
+                if ((!on || k == ph) && k0 >= 0) {
+                    g.Hnt(lineInk);
+                    g.IwV(Math.max(1.0, 1.25 * eLY(1)));
+                    g.hbP(); // stroke
+                    k0 = -1;
+                }
+            }
+        }
+        g.cfM(font);
+    }
+
+    private void paintGonioStrip(SYo g, Hpk font, iok text, double y, boolean withSwitch) {
+        iok orange = theme("Accent (default)", ACCENT);
+        double strip = eLY(SPEC_STRIP);
         // the strip: Corr, its bar (-1 .. +1) and its value; the move switch when it is alone
         double sTop = y + gonioH - strip;
         rect(g, specX + 1, sTop, specW - 2, strip - 1, theme("Grey 2", iok.cfM(38, 38, 38)));
@@ -862,7 +1040,10 @@ final class MasterBoWidget extends dve implements drv {
         double sa = small.cfM().cfM();
         g.cfM(small);
         double base = sTop + (strip + sa) / 2 - 1;
-        double tx = text(g, small, specX + eLY(5), base, "Corr", text.cfM(0.7F)) + eLY(6);
+        double mx0 = specX + eLY(5); // the display's choice: Gonio / Tree (a click: the other)
+        double mx1 = text(g, small, mx0, base, MasterBoModel.SCOPE_MODES[model.scopeMode], orange);
+        gonioModeHit = new double[] {mx0 - eLY(3), sTop, mx1 - mx0 + eLY(6), strip};
+        double tx = text(g, small, mx1 + eLY(8), base, "Corr", text.cfM(0.7F)) + eLY(6);
         double switchW = withSwitch ? eLY(VU_MOVE) + eLY(2) : 0;
         String value = String.format(java.util.Locale.ENGLISH, "%+.2f", model.correlation);
         double vw = small.cfM("+0.00").IwV();
@@ -917,6 +1098,7 @@ final class MasterBoWidget extends dve implements drv {
         rect(g, specX, specY, specW, specH, face);
         g.cfM(small);
         double barW = gw / MasterBoModel.BANDS;
+        specGeom = new double[] {gx, gy, gw, gh, barW};
         double x20 = Math.round(gx + barW * (MasterBoModel.bandOf(20) + 0.5));            // 20 Hz
         double x20k = Math.round(gx + barW * (MasterBoModel.bandOf(20000) + 0.5));        // 20 kHz
         // the scales (dB at the right, the octaves under the graph) in a font 2 under the strip's
@@ -951,7 +1133,7 @@ final class MasterBoWidget extends dve implements drv {
         // Plot: a curve, filled under it. Peak hold: a light line over each bar / a thin curve.
         boolean ms = model.msMode && model.msAvailable();
         iok blue = iok.cfM(70, 150, 255);
-        iok holdInk = iok.cfM(255, 220, 180);
+        iok holdInk = theme("Accent (default)", ACCENT).cfM(iok.cfM(255, 255, 255), 0.6F); // the accent, lightened
         iok holdBlue = iok.cfM(170, 205, 255);
         if (model.thirdOctave) {
             paintSpectrumBars(g, ms ? model.bandsM : model.bands, gx, gy, gh, barW, orange);
@@ -1329,11 +1511,249 @@ final class MasterBoWidget extends dve implements drv {
                 stopFrames();
                 return;
             }
-            if (model.refresh()) jbi(); // jbi(): repaint
+            boolean repaint = model.refresh();
+            repaint |= pollPointer();
+            if (repaint) jbi(); // jbi(): repaint
         } catch (Throwable failure) {
             stopFrames();
             MasterBoPanels.MOD.log("Master Bo stopped reading the master track", failure);
         }
+    }
+
+    // ---------- The readout: the pointer over the spectrum or the Stereo Tree shows its frequency, value and note ----------
+    private double pointerX = Double.NaN, pointerY = Double.NaN;
+
+    /** Where the pointer is in this widget (Bitwig's pointer tracker); true when it moved. */
+    // The pointer, from three sources (whichever Bitwig provides):
+    //  - Bitwig's pointer tracker (kI_().IwV: its position in this widget, and SQN: the widget under it),
+    //  - the gesture query MRY(...) Bitwig sends on every pointer move over the widget,
+    //  - the pointer-over calls (f_, cfM(dJM)).
+    private double hoverX = Double.NaN, hoverY = Double.NaN;
+    private long hoverNanos;
+
+    private void noteHover(double x, double y, String from) {
+        hoverX = x;
+        hoverY = y;
+        hoverNanos = System.nanoTime();
+        if (hoverLog < 6) { hoverLog++; hoverDebug("hover " + from + " " + Math.round(x) + "," + Math.round(y)); }
+    }
+
+    private int hoverLog, pollLog;
+    private long pollLogAt;
+
+    /** The readout's trace, in bo Master's own log. */
+    private static void hoverDebug(String line) {
+        MasterBoModel.debug(line);
+    }
+
+    // Bitwig's pointer tracker (the window's dpl): its field and its "pointer in this widget" method are
+    // private in 6.1.7, so they are found by type and opened by reflection, once.
+    private static java.lang.reflect.Field trackerField;
+    private static java.lang.reflect.Method trackerPoint;
+    private static boolean trackerLooked, trackerBroken;
+    private static java.lang.reflect.Field pointX, pointY;
+
+    private void findTracker(Object host) {
+        trackerLooked = true;
+        try {
+            // a field of the host whose class has a method (widget) -> DoublePoint: the tracker; no class
+            // literal for it (its class is not public in 6.1.7)
+            for (Class<?> c = host.getClass(); c != null && trackerField == null; c = c.getSuperclass()) {
+                for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                    Class<?> t = f.getType();
+                    if (t.isPrimitive() || t.isArray()) continue;
+                    for (java.lang.reflect.Method m : t.getDeclaredMethods()) {
+                        if (m.getParameterCount() == 1 && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                                && m.getParameterTypes()[0].isAssignableFrom(getClass())
+                                && m.getParameterTypes()[0] != Object.class
+                                && m.getReturnType() == com.bitwig.base.geom.DoublePoint.class) {
+                            f.setAccessible(true);
+                            m.setAccessible(true);
+                            trackerField = f;
+                            trackerPoint = m;
+                            break;
+                        }
+                    }
+                    if (trackerField != null) break;
+                }
+            }
+            hoverDebug("tracker: field " + (trackerField == null ? "-" : trackerField.getName()) + ", method " + (trackerPoint == null ? "-" : trackerPoint.getName()));
+        } catch (Throwable failure) {
+            hoverDebug("tracker lookup failed: " + failure);
+        }
+    }
+
+    /** Where the pointer is in this widget (NaN: not over it); true when the readout needs a repaint. */
+    private boolean pollPointer() {
+        double px = Double.NaN, py = Double.NaN;
+        String why = "";
+        boolean trackerKnown = false;
+        try {
+            Object host = kI_();
+            if (!trackerLooked && host != null) findTracker(host);
+            if (!trackerBroken && trackerField != null && trackerPoint != null) {
+                Object tracker = trackerField.get(host);
+                trackerKnown = tracker != null;
+                Object r = tracker == null ? null : trackerPoint.invoke(tracker, this); // the pointer in this widget (null: in another window)
+                double rx = Double.NaN, ry = Double.NaN;
+                if (r != null) { // its x and y are private in 6.1.7: read by reflection
+                    if (pointX == null) {
+                        pointX = r.getClass().getDeclaredField("mX"); pointX.setAccessible(true);
+                        pointY = r.getClass().getDeclaredField("mY"); pointY.setAccessible(true);
+                    }
+                    rx = pointX.getDouble(r);
+                    ry = pointY.getDouble(r);
+                }
+                if (Double.isFinite(rx) && Double.isFinite(ry) && rx >= 0 && ry >= 0 && rx < Sxo() && ry < yiX()) { // Sxo/yiX: the widget's size
+                    px = rx; py = ry; why = "tracker";
+                } else why = r == null ? "tracker null" : "tracker outside";
+            }
+        } catch (Throwable failure) {
+            trackerBroken = true; // once: fall back on the hover queries
+            hoverDebug("tracker failed, using hover queries: " + failure);
+        }
+        if (!trackerKnown && !Double.isNaN(hoverX)) {
+            // no tracker: the last hover query, for a while after the pointer last moved
+            double age = (System.nanoTime() - hoverNanos) / 1e9;
+            if (age < 3) { px = hoverX; py = hoverY; why += " / query"; }
+        }
+        long now = System.currentTimeMillis();
+        if (pollLog < 20 && now - pollLogAt > 1000 && !Double.isNaN(px)) {
+            pollLog++;
+            pollLogAt = now;
+            hoverDebug("poll " + why + " -> " + Math.round(px) + "," + Math.round(py) + " inArea " + inReadoutArea(px, py));
+        }
+        boolean moved = !(sameNum(px, pointerX) && sameNum(py, pointerY));
+        pointerX = px;
+        pointerY = py;
+        return moved && (inReadoutArea(px, py) || readoutShown);
+    }
+
+    private static boolean sameNum(double a, double b) {
+        return Double.isNaN(a) ? Double.isNaN(b) : a == b;
+    }
+
+    private boolean readoutShown;
+    private double[] specGeom; // gx, gy, gw, gh, barW of the last drawn spectrum
+
+    private boolean inReadoutArea(double x, double y) {
+        if (Double.isNaN(x)) return false;
+        return (treeGeom != null && in(x, y, treeGeom[0], treeGeom[1], treeGeom[2], treeGeom[3]))
+            || (specGeom != null && in(x, y, specGeom[0], specGeom[1], specGeom[2], specGeom[3]))
+            || (sonoGeom != null && in(x, y, sonoGeom[0], sonoGeom[1], sonoGeom[2], sonoGeom[3]));
+    }
+
+    static String formatHz(double hz) {
+        return hz < 1000 ? String.format(java.util.Locale.ENGLISH, "%.0f Hz", hz)
+                         : String.format(java.util.Locale.ENGLISH, hz < 10000 ? "%.2f kHz" : "%.1f kHz", hz / 1000);
+    }
+
+    private static final String[] NOTE_NAMES = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+    /** The nearest note (A4 = 440 Hz, C4 = middle C) and how far off it is, in cents. */
+    static String formatNote(double hz) {
+        double midi = 69 + 12 * Math.log(hz / 440) / Math.log(2);
+        int n = (int) Math.round(midi);
+        return NOTE_NAMES[Math.floorMod(n, 12)] + (Math.floorDiv(n, 12) - 1);
+    }
+
+    private static String formatDb(double dB) {
+        return dB <= -150 ? "\u2212\u221e dB" : String.format(java.util.Locale.ENGLISH, "%.1f dB", dB).replace('-', '\u2212');
+    }
+
+    /** The value of a curve (CURVE_N points over 20 Hz .. 20 kHz, log) at hz. */
+    private static double curveAt(double[] values, double hz) {
+        double p = Math.log(hz / 20) / Math.log(1000) * (MasterBoModel.CURVE_N - 1);
+        p = Math.max(0, Math.min(MasterBoModel.CURVE_N - 1, p));
+        int i0 = (int) Math.floor(p), i1 = Math.min(MasterBoModel.CURVE_N - 1, i0 + 1);
+        return values[i0] + (p - i0) * (values[i1] - values[i0]);
+    }
+
+    private void paintReadout(SYo g, Hpk font, iok text) {
+        readoutShown = false;
+        double x = pointerX, y = pointerY;
+        if (!inReadoutArea(x, y)) return;
+        iok orange = theme("Accent (default)", ACCENT);
+        String line1, line2, value1; // line 1: frequency and note (orange), then value1 (white); line 2 (white), may be empty
+        double[] area;
+        if (treeGeom != null && in(x, y, treeGeom[0], treeGeom[1], treeGeom[2], treeGeom[3])) {
+            area = treeGeom;
+            double gy = treeGeom[1], gh = treeGeom[3];
+            double frac = (y - gy) / gh; // 0 at the top
+            double hz = MasterBoModel.TREE_LOW * Math.pow(MasterBoModel.TREE_HIGH / MasterBoModel.TREE_LOW, 1 - frac);
+            double r = frac * MasterBoModel.TREE_ROWS - 0.5;
+            int r0 = Math.max(0, Math.min(MasterBoModel.TREE_ROWS - 1, (int) Math.round(r)));
+            double pan = model.treePan[r0], half = model.treeHalf[r0], dB = model.treeDb[r0];
+            int pp = (int) Math.round(Math.abs(pan) * 100);
+            String panText = pp == 0 ? "C" : (pan < 0 ? "L " : "R ") + pp;
+            line1 = formatHz(hz) + "   " + formatNote(hz);
+            value1 = formatDb(dB);
+            line2 = dB <= -150 ? "" : panText + "   Width " + Math.round(half * 100) + "%"
+                    + (model.treeRho[r0] < -0.4 ? "   out of phase" : "");
+            rect(g, treeGeom[0], Math.round(y), treeGeom[2], 1, text.cfM(0.35F)); // the frequency under the pointer
+        } else if (sonoGeom != null && in(x, y, sonoGeom[0], sonoGeom[1], sonoGeom[2], sonoGeom[3])) {
+            // the spectrogram: the frequency along its axis, the time (rows back) across it
+            area = sonoGeom;
+            double gx = sonoGeom[0], gy = sonoGeom[1], gw = sonoGeom[2], gh = sonoGeom[3];
+            boolean left = model.sonoOrientation == 1;
+            double f = left ? 1 - (y - gy) / gh : (x - gx) / gw;          // 0 at 20 Hz .. 1 at 20 kHz
+            double hz = 20 * Math.pow(1000, Math.max(0, Math.min(1, f)));
+            int back = (int) Math.floor(left ? gx + gw - 1 - x : y - gy);  // rows back from the newest
+            String value = "\u2212\u221e dB";
+            String ago = "";
+            if (back >= 0 && back < sonoHistCount) {
+                double[] row = sonoHist[Math.floorMod(sonoHistHead - back, SONO_HIST)];
+                double dB = curveAt(row, hz);
+                value = dB <= -150 ? value : formatDb(dB);
+                double secs = back / MasterBoModel.SONO_SPEEDS[model.sonoSpeed];
+                ago = secs < 0.05 ? "now" : String.format(java.util.Locale.ENGLISH, "%.1f s ago", secs);
+            }
+            line1 = formatHz(hz) + "   " + formatNote(hz);
+            value1 = value;
+            line2 = ago;
+            if (left) rect(g, gx, Math.round(y), gw, 1, text.cfM(0.35F));
+            else rect(g, Math.round(x), gy, 1, gh, text.cfM(0.35F));
+        } else {
+            area = specGeom;
+            double gx = specGeom[0], gy = specGeom[1], gh = specGeom[3], barW = specGeom[4];
+            double band = (x - gx) / barW - 0.5;
+            double hz = 1000 * Math.pow(10, (band - 17) / 10); // bandOf's inverse
+            hz = Math.max(20, Math.min(20000, hz));
+            boolean ms = model.msMode && model.msAvailable();
+            String value;
+            if (model.thirdOctave) {
+                int b = Math.max(0, Math.min(MasterBoModel.BANDS - 1, (int) Math.round(band)));
+                value = ms ? "M " + formatDb(model.bandsM[b]) + "   S " + formatDb(model.bandsS[b]) : formatDb(model.bands[b]);
+            } else {
+                value = ms ? "M " + formatDb(curveAt(model.curveM, hz)) + "   S " + formatDb(curveAt(model.curveS, hz))
+                           : formatDb(curveAt(model.curve, hz));
+            }
+            line1 = formatHz(hz) + "   " + formatNote(hz);
+            value1 = value;
+            line2 = "";
+            rect(g, Math.round(x), gy, 1, gh, text.cfM(0.35F)); // the frequency under the pointer
+        }
+        Hpk small = smallFont(font);
+        double sa = small.cfM().cfM();
+        g.cfM(small);
+        double pad = eLY(5), lineH = sa + eLY(4);
+        double gap = small.cfM("   ").IwV();
+        double w1 = small.cfM(line1).IwV() + gap + small.cfM(value1).IwV();
+        double w = Math.max(w1, line2.isEmpty() ? 0 : small.cfM(line2).IwV()) + 2 * pad;
+        double h = (line2.isEmpty() ? 1 : 2) * lineH + eLY(4);
+        // beside the pointer, inside the graph where it fits
+        double bx = x + eLY(12), by = y - h - eLY(6);
+        if (bx + w > area[0] + area[2]) bx = x - eLY(12) - w;
+        if (by < area[1]) by = y + eLY(12);
+        bx = Math.max(area[0], Math.min(bx, Sxo() - w - 1));
+        by = Math.max(0, Math.min(by, yiX() - h - 1));
+        rect(g, bx - 1, by - 1, w + 2, h + 2, theme("Grey 6", iok.cfM(90, 90, 90)));
+        rect(g, bx, by, w, h, theme("Grey 2", iok.cfM(38, 38, 38)).cfM(0.94F));
+        double vx = text(g, small, bx + pad, by + eLY(2) + lineH - eLY(3), line1, orange) + gap;
+        text(g, small, vx, by + eLY(2) + lineH - eLY(3), value1, iok.cfM(255, 255, 255)); // the value: white
+        if (!line2.isEmpty()) text(g, small, bx + pad, by + eLY(2) + 2 * lineH - eLY(3), line2, text);
+        g.cfM(font);
+        readoutShown = true;
     }
 
     private boolean shown() {
@@ -1608,7 +2028,14 @@ final class MasterBoWidget extends dve implements drv {
             paintStrip(g, font, text, ascent);
         }
         paintFrame(g);
-        if (model.hasMaster()) paintPopup(g, kI_().cfM(MrC(), this), e3y().cfM(this)); // over everything
+        if (model.hasMaster()) {
+            try {
+                paintReadout(g, kI_().cfM(MrC(), this), e3y().cfM(this)); // the pointer's readout over the graphs
+            } catch (Throwable failure) {
+                MasterBoModel.debug("readout failed: " + failure);
+            }
+            paintPopup(g, kI_().cfM(MrC(), this), e3y().cfM(this)); // over everything
+        }
         g.ucQ();                           // restore
     }
 
@@ -2038,10 +2465,41 @@ final class MasterBoWidget extends dve implements drv {
         g.cfM(font);
     }
 
+    // ---------- Mono / Stereo, where the PAN label was: one circle (mono), two overlapping (stereo) ----------
+    private final double[][] monoHits = new double[2][];
+
+    /**
+     * The two icons side by side; the one in effect in Bitwig's accent, the other dim. They switch the
+     * Studio Monitoring panel's Mono (Bitwig's own, for listening only); without it both stay dim.
+     */
+    private void paintMonoStereo(SYo g, iok text, double cy) {
+        iok on = theme("Accent (default)", ACCENT), off = text.cfM(model.monoFound ? 0.45F : 0.2F);
+        double r = eLY(4), w = Math.max(1.0, 1.25 * eLY(1));
+        double x = panX + r + 1;
+        circle(g, x, cy, r, model.monoFound && model.monoOn ? on : off, w);                   // mono
+        monoHits[0] = new double[] {x - r - eLY(2), cy - r - eLY(3), 2 * r + eLY(4), 2 * r + eLY(6)};
+        double sx = x + r + eLY(8) + r * 0.6;                                                  // stereo: two overlapping
+        iok st = model.monoFound && !model.monoOn ? on : off;
+        circle(g, sx, cy, r, st, w);
+        circle(g, sx + r * 1.2, cy, r, st, w);
+        monoHits[1] = new double[] {sx - r - eLY(2), cy - r - eLY(3), 2.2 * r + eLY(4), 2 * r + eLY(6)};
+    }
+
+    private static void circle(SYo g, double cx, double cy, double r, iok colour, double width) {
+        int steps = 36;
+        for (int k = 0; k <= steps; k++) {
+            double a = 2 * Math.PI * k / steps, px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+            if (k == 0) g.MRY(px, py); else g.cfM(px, py);
+        }
+        g.Hnt(colour);
+        g.IwV(width);
+        g.hbP();
+    }
+
     private void paintPan(SYo g, Hpk font, iok text, double ascent) {
         paintSoloMute(g, font, text);
         double h = eLY(PAN_HEIGHT);
-        g.cfM(panX, panY - eLY(4), "PAN", text.cfM(0.45F));
+        paintMonoStereo(g, text, panY - eLY(4) - ascent / 2);
         String value = model.panText();
         double vw = font.cfM(value).IwV(); // the label's advance
         g.cfM(panX + panW - vw, panY - eLY(4), value, text);
@@ -2213,8 +2671,23 @@ final class MasterBoWidget extends dve implements drv {
     private static final int[][] GRAD_RGB = {{30, 110, 45}, {85, 165, 45}, {160, 205, 40}, {235, 215, 55},
                                              {245, 140, 25}, {245, 120, 20}, {235, 56, 41}};
     private static final iok[] GRAD_CACHE = new iok[1001];
+    private static iok gradAccent; // the theme's accent the orange stops (-3 .. 0 dB) were made from
 
-    /** The meter colour at a level (cached in 0.1 dB steps from -90 to +10). */
+    /** The theme's accent for the meters' orange stops; a change of theme empties the cache. */
+    private void meterAccent() {
+        iok a = theme("Accent (default)", ACCENT);
+        if (a != gradAccent && (gradAccent == null || !a.equals(gradAccent))) {
+            gradAccent = a;
+            int c = (int) Math.round(a.FzB() * 255), d = (int) Math.round(a.IwV() * 255), e = (int) Math.round(a.UNj() * 255);
+            if (c >= 0 && c <= 255 && d >= 0 && d <= 255 && e >= 0 && e <= 255) {
+                GRAD_RGB[4] = new int[] {c, d, e};
+                GRAD_RGB[5] = new int[] {c, d, e};
+            }
+            java.util.Arrays.fill(GRAD_CACHE, null);
+        }
+    }
+
+    /** The meter colour at a level (cached in 0.1 dB steps from -90 to +10); orange from -3 dB is the theme's accent. */
     private static iok levelColour(double dB) {
         if (!(dB > -90)) dB = -90;
         if (dB > 10) dB = 10;
@@ -2363,6 +2836,7 @@ final class MasterBoWidget extends dve implements drv {
      */
     @Override
     public drX MRY(eoW button, double x, double y, eoV mods, int clicks) {
+        noteHover(x, y, "query");          // Bitwig asks on every pointer move too: the readout follows it
         if (button != eoW.cfM) return null; // eoW.cfM: the main button
         if (popupMacro >= 0) { // an open drop-down takes the click: a value chooses it, anywhere else closes it
             // (it stays open until the press is handled: Bitwig may ask again for the same press)
@@ -2394,6 +2868,7 @@ final class MasterBoWidget extends dve implements drv {
             if (gonioH > 0 && in(x, y, specX, specY + specH - gonioH, specW, gonioH)) { // the goniometer: move, fold, open
                 if (gonioMoveHit != null && in(x, y, gonioMoveHit[0], gonioMoveHit[1], gonioMoveHit[2], gonioMoveHit[3])) return new Act(this::moveSpectrum);
                 if (gonioCollapsed) return new Act(() -> setGonioCollapsed(false));
+                if (gonioModeHit != null && in(x, y, gonioModeHit[0], gonioModeHit[1], gonioModeHit[2], gonioModeHit[3])) return new Act(model::nextScopeMode);
                 if (y < specY + specH - eLY(SPEC_STRIP)) return new Act(() -> setGonioCollapsed(true)); // the plot: fold it
                 return null;
             }
@@ -2472,6 +2947,11 @@ final class MasterBoWidget extends dve implements drv {
             // the master's solo and mute
             for (double[] r : soloMuteHits)
                 if (in(x, y, r[0], r[1], r[2], r[3])) { int i = (int) r[4]; return new Act(() -> model.toggleSoloMute(i)); }
+            // mono / stereo: Studio Monitoring's Mono
+            for (int k = 0; k < 2; k++) {
+                double[] r = monoHits[k];
+                if (r != null && model.monoFound && in(x, y, r[0], r[1], r[2], r[3])) { boolean mono = k == 0; return new Act(() -> model.setMono(mono)); }
+            }
             // pan
             if (in(x, y, panX, panY - eLY(4), panW, eLY(PAN_HEIGHT) + eLY(8))) {
                 if (clicks >= 1 || alt) return new Act(model::resetPan);

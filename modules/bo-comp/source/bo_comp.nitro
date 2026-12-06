@@ -1,0 +1,124 @@
+// bo Comp: a VCA bus compressor for the Grid, in the manner of the SSL bus compressor. No latency.
+//
+// Feed-forward, stereo-linked: the sidechain (the SC In jack when a cable is plugged in, otherwise the
+// module's own input) goes through a 12 dB/oct high-pass (SC Freq), then a peak detector in dB.
+// Gain computer: threshold, ratio and a soft knee (Knee: its width in dB). Attack and release smooth the
+// gain reduction in dB (the usual digital VCA design). Drive is the input level, before the detector.
+// Everything runs per sample at the Grid's rate (4 x the project rate, four frames per call).
+//
+// threshold, makeup, knee : linear amplitude (the knobs show dB: domain DECIBEL, engine LINEAR)
+// drive                   : linear (Bitwig's standard Drive knob)
+// attack, release   : seconds
+// sc_freq           : pitch (MIDI note) of the sidechain high-pass; at 20 Hz it is practically off
+component BoComp
+{
+   const f32 PI = 3.141592653589793;
+   const f32 DB = 8.685889638065035;         // 20 / ln(10)
+
+   audio_inport f32<2>[4] input;
+   audio_inport f32<2>[4] sc;
+   value_inport bool sc_connected = false;
+   audio_inport f32 threshold = 0.3162278;
+   audio_inport f32 ratio = 4.0;
+   audio_inport f32 attack = 0.01;
+   audio_inport f32 release = 0.3;
+   audio_inport f32 makeup = 1.0;
+   audio_inport f32 sc_freq = 15.486;
+   audio_inport f32 knee = 1.9952623;
+   audio_inport f32 drive = 1.0;
+   audio_outport f32<2>[4] output;
+   audio_outport f32<4> ui;          // display: threshold (dB), ratio, knee (dB), makeup (dB)
+   audio_outport f32<4> ui_level;    // display: smoothed detector level (dB), gain reduction (dB)
+
+   f32<2> hp1;
+   f32<2> hp2;
+   f32 gr_env;
+   f32 level_env;
+   f32 level_db;
+   f32 gr_now;
+
+   process
+   {
+      f32 rate = 4.0 * EC.samplerate.f32;
+      f32 thr = DB * log(fmax(threshold, 1.0e-6));
+      f32 r = fmax(ratio, 1.0);
+      f32 slope = 1.0 - 1.0 / r;
+      f32 a_att = exp(-1.0 / (fmax(attack, 0.00005) * rate));
+      f32 a_rel = exp(-1.0 / (fmax(release, 0.005) * rate));
+      f32 kw = fmax(DB * log(fmax(knee, 1.0)), 0.01);
+      f32<2> vdrive = <drive, drive>;
+
+      // sidechain high-pass: trapezoidal SVF, Q 0.7071
+      f32 fc = fmin(440.0 * pow(2.0, (sc_freq - 69.0) / 12.0), 0.45 * rate);
+      f32 w = PI * fc / rate;
+      f32 g = sin(w) / cos(w);
+      f32 k = 1.4142136;
+      f32 c1 = 1.0 / (1.0 + g * (g + k));
+      f32 c2 = g * c1;
+      f32 c3 = g * c2;
+      f32<2> vc1 = <c1, c1>;
+      f32<2> vc2 = <c2, c2>;
+      f32<2> vc3 = <c3, c3>;
+      f32<2> vk = <k, k>;
+      f32<2> two = <2.0, 2.0>;
+
+      for (i32 i = 0; i < 4; i++)
+      {
+         f32<2> x = input[i] * vdrive;
+         f32<2> s = x;
+         if (sc_connected)
+         {
+            s = sc[i];
+         }
+         f32<2> v3 = s - hp2;
+         f32<2> v1 = vc1 * hp1 + vc2 * v3;
+         f32<2> v2 = hp2 + vc2 * hp1 + vc3 * v3;
+         hp1 = two * v1 - hp1;
+         hp2 = two * v2 - hp2;
+         f32<2> h = s - vk * v1 - v2;
+
+         f32 peak = fmax(fmax(h[0], -h[0]), fmax(h[1], -h[1]));
+         f32 xdb = DB * log(fmax(peak, 1.0e-6));
+
+         // gain computer with a soft knee: gain reduction in dB (>= 0)
+         f32 over = xdb - thr;
+         f32 gr = 0.0;
+         if (2.0 * over > kw)
+         {
+            gr = slope * over;
+         }
+         else if (2.0 * over > -kw)
+         {
+            f32 t = over + 0.5 * kw;
+            gr = slope * t * t / (2.0 * kw);
+         }
+
+         if (gr > gr_env)
+         {
+            gr_env = a_att * gr_env + (1.0 - a_att) * gr;
+         }
+         else
+         {
+            gr_env = a_rel * gr_env + (1.0 - a_rel) * gr;
+         }
+         f32 red = gr_env;
+         // the level for the display's dot, smoothed as the gain reduction, so the dot sits on the curve
+         if (xdb > level_env)
+         {
+            level_env = a_att * level_env + (1.0 - a_att) * xdb;
+         }
+         else
+         {
+            level_env = a_rel * level_env + (1.0 - a_rel) * xdb;
+         }
+
+         f32 gain = exp(-red / DB) * makeup;
+         output[i] = x * <gain, gain>;
+         level_db = level_env;
+         gr_now = red;
+      }
+
+      ui = <thr, r, kw, DB * log(fmax(makeup, 1.0e-6))>;
+      ui_level = <level_db, gr_now, 0.0, 0.0>;
+   }
+}

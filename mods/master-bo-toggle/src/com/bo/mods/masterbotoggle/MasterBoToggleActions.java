@@ -5,6 +5,8 @@ import bitwig.obf.aCp; // the project window
 import bml.actions.ActionProvider;
 import bml.actions.Actions;
 import bml.api.Bml;
+import com.bitwig.ramona.core.lBQ; // a boolean field
+import com.bitwig.ramona.core.oDc; // a document object
 
 import java.lang.reflect.Method;
 
@@ -27,6 +29,41 @@ public final class MasterBoToggleActions implements ActionProvider {
         actions.action("master_bo_toggle", "Toggle bo Master")
                .category(PANELS)
                .onRun(context -> toggle(context.widget()));
+        actions.action("master_bo_mono", "Toggle Mono (Studio Monitoring)")
+               .category(PANELS)
+               .onRun(context -> toggleMono(context.widget()));
+    }
+
+    /**
+     * "Toggle Mono (Studio Monitoring)" (no key of its own): flips the Mono button of Bitwig's Studio
+     * Monitoring panel, the same switch as bo Master's mono / stereo icons: the audio setup's
+     * "mono_preview" preference, which the project's monitoring router follows. Bitwig's own mono for
+     * listening, (L + R) / 2, never in a bounce or export.
+     */
+    private static void toggleMono(Object window) {
+        try {
+            // The Studio Monitoring panel's Mono button shows the audio setup's preference
+            // (EYY.wGc().jFL(): the current audio system, Coz.IwV(): its settings, ezj.iAj(): mono_preview);
+            // the project's monitoring router follows it. Switching the preference keeps the panel in step.
+            lBQ pref = null;
+            Object setup = com.bitwig.flt.prefs.EYY.wGc().jFL().getValue();
+            if (setup instanceof com.bitwig.flt.prefs.Coz audio && audio.IwV() != null) pref = audio.IwV().iAj();
+            lBQ routed = null;
+            if (window instanceof aCp projectWindow && projectWindow.Dah() != null) {
+                Object project = projectWindow.Dah().mtS();
+                Object router = project instanceof com.bitwig.flt.document.core.iface.pHd p ? p.xlY() : null; // xlY(): the monitoring router
+                if (router instanceof oDc r && r.VpW("mono_preview") instanceof lBQ b) routed = b;
+            }
+            if (pref == null && routed == null) {
+                MOD.log("no Studio Monitoring mono (no audio system selected?)");
+                return;
+            }
+            boolean mono = !(pref != null ? pref.getBoolValue() : routed.getBoolValue());
+            if (pref != null && pref.isSettable()) pref.setBoolValue(mono);
+            if (routed != null && routed.isSettable() && routed.getBoolValue() != mono) routed.setBoolValue(mono);
+        } catch (Throwable failure) {
+            MOD.log("could not toggle Studio Monitoring's mono", failure);
+        }
     }
 
     private static void toggle(Object window) {

@@ -12,4 +12,4 @@ A saturator, from gentle warmth to hard clipping.
 
 **Version 1.1** (2026-11-26): in Vintage, the knob pointers and the S/T/B lamp follow the controls also while the device is bypassed; the S/T/B buttons respond under the keys again; the device loads and switches between tracks faster.
 
-**Download:** [bo-Curve.bwdevice](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Curve.bwdevice)
+**Download:** [bo-Curve.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Curve.zip)

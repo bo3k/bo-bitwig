@@ -1,0 +1,19 @@
+// bo Conv: the convolution's stereo frame (one per call, at the project rate) back to the Grid's 4 frames per
+// call, linearly interpolated (the Grid's own output filter removes the images above the audio range).
+component BoConvUp
+{
+   audio_inport f32<2> wet;
+   audio_outport f32<2>[4] output;
+
+   f32<2> prev;
+
+   process
+   {
+      for (i32 i = 0; i < 4; i++)
+      {
+         f32 t = (i + 1).f32 * 0.25;
+         output[i] = prev + (wet - prev) * <t, t>;
+      }
+      prev = wet;
+   }
+}

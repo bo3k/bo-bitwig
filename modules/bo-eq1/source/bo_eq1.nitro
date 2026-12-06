@@ -1,0 +1,115 @@
+// bo EQ1: one EQ band for the Grid. Minimum phase, no latency.
+//
+// Engine: trapezoidal state-variable filter (Simper / Zavalishin TPT SVF), stereo, at the Grid's
+// rate (4 x the project rate; each port carries four stereo frames per call). The low-pass,
+// band-pass and input are mixed into the four types:
+//   0 Low Shelf, 1 Bell (constant Q, mirrored boost/cut), 2 High Shelf,
+//   3 Tilt = high shelf of the full gain scaled by -gain/2: lows -G/2, pivot 0 dB, highs +G/2;
+//     Q shapes the knee as it does for the shelves.
+// Coefficients are computed once per call (every 4 frames), which keeps audio-rate modulation
+// cheap; the TPT structure stays stable however fast they change.
+//
+// Frequency is a pitch (MIDI note, 69 = 440 Hz). Grid pitch signals: 1.0 = 120 semitones.
+//   drive    : input gain (linear; the knob is Bitwig's standard Drive: cube-root domain, 0 dB default)
+//   key      : the voice's pitch from the device-input proxy, already scaled by Key Tracking
+//   freq_in  : modulation jack, x Freq Mod (-1..1) x 120 semitones
+//   gain     : linear amplitude (the knob shows dB: domain DECIBEL, engine LINEAR, as Bitwig's gain knobs)
+// The mod jack reads the left lane (mono modulation), as the Grid's own modules do for parameters.
+component BoEq1
+{
+   audio_inport f32<2>[4] input;
+   audio_inport f32<2>[4] freq_in;
+   audio_inport f32<2>[4] key;
+   audio_inport f32 freq = 83.2131;
+   audio_inport f32 gain = 1.0;
+   audio_inport f32 q = 0.7071;
+   audio_inport f32 freq_mod = 0.0;
+   audio_inport f32 drive = 1.0;
+   value_inport i32 type = 2;        // chooser: 0 Lo Shelf, 1 Hi Shelf, 2 Peak, 3 Tilt
+   audio_outport f32<2>[4] output;
+   audio_outport f32<4> ui;        // display: frequency (Hz), gain (dB), Q, type
+   audio_outport f32<4> ui_rate;   // display: Grid rate (Hz)
+
+   const f32 PI = 3.141592653589793;
+
+   f32<2> ic1;
+   f32<2> ic2;
+
+   f32 clampf(f32 x, f32 lo, f32 hi)
+   {
+      return fmin(fmax(x, lo), hi);
+   }
+
+   process
+   {
+      f32 rate = 4.0 * EC.samplerate.f32;
+      f32 note = freq + 120.0 * (key[0][0] + freq_mod * freq_in[0][0]);
+      f32 fc = clampf(440.0 * pow(2.0, (note - 69.0) / 12.0), 5.0, 0.45 * rate);
+      f32 db = clampf(8.685889638 * log(fmax(gain, 1.0e-6)), -48.0, 48.0);
+      f32 qq = clampf(q, 0.025, 40.0);
+      i32 t = type;                  // internal: 0 low shelf, 1 bell (peak), 2 high shelf, 3 tilt
+      if (type == 1)
+         t = 2;
+      if (type == 2)
+         t = 1;
+
+      f32 a = pow(10.0, db / 40.0);
+      f32 w = PI * fc / rate;
+      f32 g = sin(w) / cos(w);
+      f32 k = 1.0 / qq;
+      f32 m0 = 1.0;
+      f32 m1 = 0.0;
+      f32 m2 = 0.0;
+      if (t == 0)
+      {
+         g = g / sqrt(a);
+         m1 = k * (a - 1.0);
+         m2 = a * a - 1.0;
+      }
+      else if (t == 2)
+      {
+         g = g * sqrt(a);
+         m0 = a * a;
+         m1 = k * (1.0 - a) * a;
+         m2 = 1.0 - a * a;
+      }
+      else if (t == 3)
+      {
+         g = g * sqrt(a);
+         m0 = a;
+         m1 = k * (1.0 - a);
+         m2 = (1.0 - a * a) / a;
+      }
+      else
+      {
+         k = 1.0 / (qq * a);
+         m1 = k * (a * a - 1.0);
+      }
+
+      f32 a1 = 1.0 / (1.0 + g * (g + k));
+      f32 a2 = g * a1;
+      f32 a3 = g * a2;
+      f32<2> va1 = <a1, a1>;
+      f32<2> va2 = <a2, a2>;
+      f32<2> va3 = <a3, a3>;
+      f32<2> vm0 = <m0, m0>;
+      f32<2> vm1 = <m1, m1>;
+      f32<2> vm2 = <m2, m2>;
+      f32<2> two = <2.0, 2.0>;
+      f32<2> vdrive = <drive, drive>;
+
+      for (i32 i = 0; i < 4; i++)
+      {
+         f32<2> v0 = input[i] * vdrive;
+         f32<2> v3 = v0 - ic2;
+         f32<2> v1 = va1 * ic1 + va2 * v3;
+         f32<2> v2 = ic2 + va2 * ic1 + va3 * v3;
+         ic1 = two * v1 - ic1;
+         ic2 = two * v2 - ic2;
+         output[i] = vm0 * v0 + vm1 * v1 + vm2 * v2;
+      }
+
+      ui = <fc, db, qq, t.f32>;
+      ui_rate = <rate, 0.0, 0.0, 0.0>;
+   }
+}

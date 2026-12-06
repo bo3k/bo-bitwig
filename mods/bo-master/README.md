@@ -2,11 +2,13 @@
 
 https://github.com/user-attachments/assets/1be3e125-fb3e-419e-9922-86086e3542f7
 
-Built against Bitwig 6.1.4 (Windows x64). Needs **Framework: Panels** 0.3.0-dev.6 or later, which comes with Patchbay (it brings Framework: Settings and Framework: Actions and Menus with it). Its meters come from the devices **bo LUFS**, **bo Spectrum** and **bo Scope**.
+Built against Bitwig 6.1.4 (Windows x64), runs on 6.1.7 and 6.1.10. Needs **Framework: Panels** 0.3.0-dev.6 or later, which comes with Patchbay (it brings Framework: Settings and Framework: Actions and Menus with it). Its meters come from the devices **bo LUFS**, **bo Spectrum** and **bo Scope**.
 
 A panel with the master track's strip: a VU meter, fader, pan, peak and RMS meters with peak hold, and the master's inserts with their windows.
 
-Its greys come from Bitwig's theme, so a custom theme changes them as it changes Bitwig's own panels; so do the orange, the meter colours and the text. Fixed on purpose: the VU's White and Vintage styles, the spectrum's blue, and the dark text on a bright track colour or a lit button.
+Its greys come from Bitwig's theme, so a custom theme changes them as it changes Bitwig's own panels; so do the orange (Bitwig's accent, also in the meters' orange range and the peak-hold lines), the meter colours and the text. Fixed on purpose: the VU's White and Vintage styles, the spectrum's blue, and the dark text on a bright track colour or a lit button.
+
+![What's new in 0.4.0: large and small meters, readouts, arrangeable analyzers, the Stereo Tree, adjustable width, Mono / Stereo](media/bo-master-0.4.jpg)
 
 ![bo Master beside the Mixer, with bo Spectrum, bo Scope and bo LUFS in the device panel](media/bo-master.png)
 
@@ -23,11 +25,24 @@ bo Master is a full-height **column of its own** between the main area and the *
 
 ## Files
 
+- **Everything in one:** [bo-master-complete.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master-complete.zip): `master-bo-<version>.zip`, `master-bo-toggle-<version>.zip` and the devices bo LUFS, bo Spectrum and bo Scope. Add the two mod zips with **Add Mod…**, put the devices in your device folder.
 - **bo Master:** `master-bo-<version>.zip` (or `bo-master.zip`, the newest under a name that doesn't change).
 - **bo Master Toggle:** `master-bo-toggle-<version>.zip` (or `master-bo-toggle.zip`): the Toggle bo Master shortcut. A mod of its own, so it can be left out.
 - **Devices** for the meters: bo LUFS, bo Spectrum and bo Scope (`bo-master-devices.zip` holds all three).
 
 ## Fixes and improvements
+
+**0.4.0** (2026-12-06)
+- **Mono / Stereo** icons in place of the PAN label: they switch Bitwig's Studio Monitoring **Mono** (listening only, (L + R) / 2). The companion shortcut **Toggle Mono (Studio Monitoring)** is in bo Master Toggle 0.2.0.
+- Every orange follows the theme's accent: the lit buttons, the meters' orange range and the peak-hold lines.
+- The spectrogram is smoother: where Bitwig's analyser updates less often than the rows, the rows ease from one analyser frame to the next instead of repeating it, with twice as many colour steps.
+- The spectrogram's first gradient is called **Bitwig** (was Orange).
+- Removed: support for bo LUFS versions before its oscilloscope readout, and the Stereo Tree from older bo Scope revisions (it needs bo Scope revision 3).
+
+**0.3.0-beta.1** (2026-12-05, beta)
+- **Stereo Tree**, a second mode of the goniometer: the stereo picture per frequency (pan line and width band). Needs bo Scope revision 3.
+- The goniometer's mode and bo Scope's Mode buttons are one setting.
+- **Readout** on hover over the spectrum, the spectrogram and the Stereo Tree: frequency, note and level.
 
 **0.2.0-dev.3** (2026-11-29)
 - The spectrum and the spectrogram have an equalizer's frequency grid: lines at 20, 30 … 90 Hz, 100, 200 … 900 Hz, 1k … 9k, 10k and 20k, the decades (100, 1k, 10k) brighter, labelled 20, 50, 100, 200, 500, 1k, 2k, 5k, 10k, 20k. The spectrogram's lines are faint, so the picture stays readable, in both orientations.
@@ -41,8 +56,14 @@ bo Master is a full-height **column of its own** between the main area and the *
   - Left and right have a face each; where there is room for one face only, both needles share it (left in the text colour, right in Bitwig's orange), labelled L/R.
   - **Click the reference's value** (orange, on the strip) to choose 0 VU: -18 dBFS (the default), -14, -12, -9 or -20 dBFS. -9 dBFS is +4 dBu on an interface where 0 dBFS = +13 dBu. The choice is kept in bo Master's settings.
 - **Spectrogram:** with **bo Spectrum** on a track, the master's spectrum over time, between the spectrum and the goniometer: 20 Hz to 20 kHz from left to right, the newest sound at the top. It uses bo Spectrum's stereo signal and stands still while the audio engine is off.
-  - Its strip: **Slope** (0, 3 or 4.5 dB per octave, apart from the spectrum's), **Speed** (1x to 8x: 15 to 120 rows a second; between rows each frequency keeps its highest level) and the colours: **Orange** (from the strip's grey through Bitwig's orange to white, the default), **B/W** and **Magma** (matplotlib's colour map of that name). **Down** / **Left** chooses its orientation: the newest sound at the top, scrolling down, with the frequencies across; or at the right, scrolling left, with the frequencies upwards. Click a value for the next one; the choices are kept.
+  - Its strip: **Slope** (0, 3 or 4.5 dB per octave, apart from the spectrum's), **Speed** (1x to 8x: 15 to 120 rows a second; between rows each frequency keeps its highest level, and where Bitwig's analyser updates less often than the rows, the rows ease from one analyser frame to the next) and the colours: **Bitwig** (from the strip's grey through the theme's accent to white, the default), **B/W** and **Magma** (matplotlib's colour map of that name). **Down** / **Left** chooses its orientation: the newest sound at the top, scrolling down, with the frequencies across; or at the right, scrolling left, with the frequencies upwards. Click a value for the next one; the choices are kept.
   - A click on the picture folds it to a bar; a click on the bar opens it again.
+- **Goniometer / Stereo Tree:** with **bo Scope** on a track. Click **Gonio** / **Tree** at the left of its strip to switch. The choice is kept, and it is the same setting as bo Scope's own Mode buttons: a change on either side shows on the other.
+  - **Gonio:** L and R as a cloud of points, mid up and side across, with the correlation (-1 .. +1) on the strip.
+  - **Tree:** the stereo picture per frequency, from bo Scope's own spectrum analysers (bo Scope revision 3 or later). Frequency goes up (20 Hz at the bottom, 20 kHz at the top), the pan across (L, C, R). A line runs up the centre; each frequency pulls it to where it sits between L and R (its equal-power pan, from the levels of L and R there), and a filled band shows how wide it is (from the L/R correlation: mono or panned material is a thin line, uncorrelated stereo spreads to about 70 % of each side). Values are averaged over about 250 ms and across about a sixth of an octave.
+  - Only what stands out counts: an analyser spreads every tone into the other frequencies (about 24 dB below it, falling quickly above it and hardly below it), so a frequency pulls the line only where it is louder than what its louder neighbours leak there. Leakage, content more than 60 dB below the loudest frequency and near silence stay on the centre line. Where L and R stay out of phase (correlation below -0.4) the band turns red.
+  - A click on the picture folds it to a bar; a click on the bar opens it again.
+- **Readout:** hover over the spectrum, the spectrogram or the Stereo Tree for the frequency under the pointer, its nearest note (A4 = 440 Hz) and its level in dB (white; M and S in M/S mode). The spectrogram also shows how long ago that row was, the tree the pan and width.
 - **Header:** the master's colour and name. Click it to select the master track, so the device panel shows its chain.
 - **Inserts:** the master's devices in chain order.
   - The dot switches a device on (yellow, as on Bitwig's device headers) or off (grey).
@@ -55,6 +76,7 @@ bo Master is a full-height **column of its own** between the main area and the *
 - **Pan:** a bar from the centre in Bitwig's orange, with the value (C, L23, R40...).
   - Drag sideways; hold **Shift** for fine steps.
   - **Double-click** or **Alt-click** resets it to the centre.
+- **Mono / Stereo:** where the PAN label was, two icons: one circle (mono) and two overlapping circles (stereo); the one in effect lights in Bitwig's accent. They switch the **Mono** button of Bitwig's Studio Monitoring panel (it follows that button, and the button follows them; the setting belongs to the audio setup, so it stays when the project changes): Bitwig's own mono for listening, L and R summed to (L + R) / 2, never in a bounce or export.
 - **Folding the VU:** a click anywhere else on the VU folds it to a bar labelled VU Meter, in the MASTER header's grey, giving its room to the inserts; a click on the bar opens it again. The state is kept.
 - **Fader and meters,** in Bitwig's mixer style and on its scale: labels 0, 6, 12, 18, 24, 36 and ∞ (dB below 0), +6 dB at the top, at the same heights as in Bitwig's mixer.
   - **The fader** is a bar in Bitwig's orange (the theme's accent), darkened, filled up to its level, with a line in the full orange on top. The level in dB is over it, in orange.

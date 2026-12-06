@@ -1,0 +1,547 @@
+// bo Artificial: artificial double tracking, after the Abbey Road tape method (Reel ADT, AIR Tape Double Track).
+// One input_mode history per channel; every path is a tap on it:
+//   source  : a fixed tap ADVANCE_SAMPLES back, so the doubles can play ahead of it (0 in plain bo ADT).
+//             The device reports the same count to Bitwig, which delays the other tracks to match:
+//             the source stays in time with the project, exactly (an integer tap, no interpolation).
+//   double 1: source tap + Varispeed + movement (LFO over Range at Speed or synced, wow, flutter)
+//   double 2: as double 1 with the LFO half a cycle on, its own random values, wow and flutter,
+//             and the opposite pan (Doubles = 2)
+// Each double's wow and flutter run at their own rate and depth, 1 +- 4 % (random), so two doubles drift
+// past each other like two machines. The random values are seeded per instance from its first audio
+// (4096 non-silent samples), so two bo Artificials on different material don't move alike.
+// A moving delay is what bends the pitch, as varispeed did: d(delay)/dt of 5.8 ms per second = 10 cents.
+// Taps are read with cubic (Hermite) interpolation. Each path: drive (tape compression: the highs down by up
+// to 4 dB and the level by up to 2 dB as they get loud; then tape-like soft saturation, level-matched), phase, mute, level, pan. Then bass mono_check (lows below Freq summed to mono_check, a
+// complementary SVF split so the sum stays flat), mono_check check, output.
+// Tempo: beats_per_frame from Bitwig's transport (BPM = beats_per_frame * samplerate * 60).
+//   ui_a: double 1 delay (ms, relative to the source), double 2 delay (ms), doubles (1/2), advance (ms)
+struct bo_artificial
+{
+    audio_inport<f32<2>> in;
+    audio_inport<f32> beats_per_frame;
+
+    value_inport<i32> input_mode;      // 0 L+R, 1 L, 2 R, 3 Stereo
+    value_inport<i32> doubles;    // 0: one, 1: two
+    audio_inport<f32> varispeed;  // ms, -20 .. +40 (below 0 only as far as the advance reaches)
+    audio_inport<f32> depth_ms;      // Range, ms, 0 .. 20
+    audio_inport<f32> speed;      // Hz, 0.02 .. 10
+    value_inport<bool> sync_on;
+    value_inport<i32> cycle;       // 0 1/4 bar, 1 1/2 bar, 2 1 bar, 3 2 bars, 4 4 bars, 5 8 bars, 6 16 bars
+    value_inport<i32> shape;      // 0 sine, 1 triangle, 2 random, 3 modulator (the Mod knob, for a Bitwig modulator)
+    audio_inport<f32> mod_in;     // Mod, -100 .. 100 %: the movement in Modulator mode
+    audio_inport<f32> warp;       // -100 .. 100 %
+    audio_inport<f32> wow;        // 0 .. 100 %
+    audio_inport<f32> flutter;    // 0 .. 100 %
+
+    audio_inport<f32> src_level;  // dB, -60 .. +12
+    audio_inport<f32> src_pan;    // -100 .. 100
+    audio_inport<f32> src_drive;  // dB, 0 .. 24
+    value_inport<bool> src_phase;
+    value_inport<bool> src_mute;
+    audio_inport<f32> dbl_level;
+    audio_inport<f32> dbl_pan;
+    audio_inport<f32> dbl_drive;
+    value_inport<bool> dbl_phase;
+    value_inport<bool> dbl_mute;
+
+    value_inport<bool> bass_mono;
+    audio_inport<f32> bass_freq;  // Hz, 40 .. 400
+    value_inport<bool> mono_check;
+    audio_inport<f32> output;     // dB, -24 .. +12
+    value_inport<bool> layout;    // the panel's layout (off: Tape, on: Vari): interface only, unused here
+
+    audio_outport<f32<2>> out;
+    audio_outport<f32<4>> ui_a;
+    // the modulation display: three drawings of 12 points each (the ends shared), 34 points of the
+    // combined movement of double 1 (LFO or Mod, wow, flutter) around Varispeed, newest at the right
+    audio_outport<f32<4>> ui_m0;
+    audio_outport<f32<4>> ui_m1;
+    audio_outport<f32<4>> ui_m2;
+    audio_outport<f32<4>> ui_m3;
+    audio_outport<f32<4>> ui_m4;
+    audio_outport<f32<4>> ui_m5;
+    audio_outport<f32<4>> ui_m6;
+    audio_outport<f32<4>> ui_m7;
+    audio_outport<f32<4>> ui_m8;
+    // the spool at the right edge: its angle (radians), turning while sound passes, faster or slower
+    // with the doubles' varispeed movement (exaggerated so the eye sees it)
+    audio_outport<f32<4>> ui_r;
+
+    f32[32768] hl;                // input_mode history, left
+    f32[32768] hr;                // input_mode history, right
+    i32 w = 0;                    // write position
+
+    f64[2] ph;                    // LFO phase per double, 0 .. 1
+    f64[2] r_prev;                // random shape: last and next value per double
+    f64[2] r_next;
+    f64[2] wow_p;                 // wow: slow random, value now and target, per double
+    f64[2] wow_t;
+    f64[2] wow_c;                 // wow: 0 .. 1 through the current segment
+    f64[2] wow_from;
+    f64[2] flu_ph;                // flutter phase
+    f64[2] flu_n;                 // flutter: slow random amplitude wobble
+    f64 seed = 12345.0;
+    f64[2] wow_rate;              // per double: wow and flutter rate and depth, 1 +- 4 % (random per instance)
+    f64[2] flu_rate;
+    f64[2] wow_amt;
+    f64[2] flu_amt;
+    f64 ent = 0.0;                // the instance's own seed, gathered from its first non-silent audio
+    i32 ent_n = 0;                // samples gathered: at 4096 the seed is set
+    f32[2] tau_s;                 // smoothed delay per double (ms)
+    f32 lp_l = 0.0;               // bass split (SVF) states
+    f32 bp_l = 0.0;
+    f32 lp_r = 0.0;
+    f32 bp_r = 0.0;
+    bool inited = false;
+    f32[34] hist;                 // the modulation display's history (-1 .. 1)
+    i32 hcount = 0;
+    f32 dev0 = 0.0;               // double 1's movement now (ms from Varispeed)
+    f64 spool = 0.0;              // spool angle (radians)
+    f32 motor = 0.0;              // spool motor: 0 stopped .. 1 running (spins up and runs down)
+    f32 env = 0.0;                // input level follower
+    // tape compression per path and channel (source L/R, double 1 L/R, double 2 L/R)
+    f32[6] t_lp;                  // the split: below about 4 kHz
+    f32[6] t_eh;                  // level of the highs (follower)
+    f32[6] t_el;                  // overall level (follower)
+    f32 c_lp = 0.4;               // coefficients, set from the sample rate
+    f32 c_ha = 0.5;
+    f32 c_hr = 0.001;
+    f32 c_la = 0.1;
+    f32 c_lr = 0.001;
+    f32 tau_prev = 0.0;
+
+    f64 rnd()                     // uniform -1 .. 1 (Park-Miller, exact in f64)
+    {
+        seed = seed * 16807.0;
+        seed = seed - floor(seed / 2147483647.0) * 2147483647.0;
+        return seed / 1073741823.5 - 1.0;
+    }
+
+    f32 dbgain(f32 db)
+    {
+        if (db <= -59.9)
+            return 0.0;
+        return exp(db * 0.11512925464970229);
+    }
+
+    // tape-like soft saturation, level-matched: unity for small signals at any drive
+    f32 sat(f32 x, f32 drive_db)
+    {
+        if (drive_db < 0.05)
+            return x;
+        f32 g = exp(drive_db * 0.11512925464970229);
+        f32 y = x * g;
+        if (y > 3.0)
+            y = 3.0;
+        if (y < -3.0)
+            y = -3.0;
+        y = y * (27.0 + y * y) / (27.0 + 9.0 * y * y);   // tanh, rational
+        return y / g;
+    }
+
+    // tape compression, scaled by Drive (d = 0 .. 1 over 0 .. 24 dB): the highs above about 4 kHz are turned
+    // down as they get loud, at most 4 dB (tape's high-frequency saturation, done as a gain, so nothing aliases),
+    // and the whole signal by at most 2 dB as it nears full scale. Quiet material passes unchanged.
+    f32 tape(f32 x, i32 k, f32 d)
+    {
+        if (d < 0.002)
+            return x;
+        t_lp[k] = t_lp[k] + (x - t_lp[k]) * c_lp;
+        f32 hi = x - t_lp[k];
+        f32 ah = fabs(hi);
+        if (ah > t_eh[k])
+            t_eh[k] = t_eh[k] + (ah - t_eh[k]) * c_ha;
+        else
+            t_eh[k] = t_eh[k] + (ah - t_eh[k]) * c_hr;
+        f32 qh = 4.0 * t_eh[k];                       // half the reduction at highs of about -12 dBFS
+        qh = qh * qh;
+        f32 gh = 1.0 - (1.0 - dbgain(-4.0 * d)) * qh / (1.0 + qh);
+        f32 y = t_lp[k] + hi * gh;
+        f32 al = fabs(y);
+        if (al > t_el[k])
+            t_el[k] = t_el[k] + (al - t_el[k]) * c_la;
+        else
+            t_el[k] = t_el[k] + (al - t_el[k]) * c_lr;
+        f32 ql = 2.0 * t_el[k];                       // half the reduction at about -6 dBFS
+        ql = ql * ql;
+        f32 gl = 1.0 - (1.0 - dbgain(-2.0 * d)) * ql / (1.0 + ql);
+        return y * gl;
+    }
+
+    // Hermite (4-point) read at d samples back from the newest sample, from one history
+    f32 tap(i32 ch, f32 d)
+    {
+        f32 dd = fmax(1.0, fmin(32760.0, d));
+        i32 i = cast(floor(dd), i32);
+        f32 f = dd - cast(i, f32);
+        i32 p0 = w - i + 1;
+        i32 p1 = w - i;
+        i32 p2 = w - i - 1;
+        i32 p3 = w - i - 2;
+        if (p0 < 0) p0 = p0 + 32768;
+        if (p1 < 0) p1 = p1 + 32768;
+        if (p2 < 0) p2 = p2 + 32768;
+        if (p3 < 0) p3 = p3 + 32768;
+        if (p0 >= 32768) p0 = p0 - 32768;
+        f32 y0 = 0.0;
+        f32 y1 = 0.0;
+        f32 y2 = 0.0;
+        f32 y3 = 0.0;
+        if (ch == 0)
+        {
+            y0 = hl[p0];
+            y1 = hl[p1];
+            y2 = hl[p2];
+            y3 = hl[p3];
+        }
+        else
+        {
+            y0 = hr[p0];
+            y1 = hr[p1];
+            y2 = hr[p2];
+            y3 = hr[p3];
+        }
+        f32 c1 = 0.5 * (y2 - y0);
+        f32 c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        f32 c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+        return ((c3 * f + c2) * f + c1) * f + y1;
+    }
+
+    // LFO value -1 .. 1 at phase p (0 .. 1), warped: the first half of the cycle takes w of it
+    f64 lfo(i32 k, f64 p, i32 shp, f64 wp)
+    {
+        f64 q = p;
+        if (p < wp)
+            q = 0.5 * p / wp;
+        else
+            q = 0.5 + 0.5 * (p - wp) / (1.0 - wp);
+        if (shp == 0)
+            return sin(6.283185307179586 * q);
+        if (shp == 1)
+        {
+            if (q < 0.25)
+                return 4.0 * q;
+            if (q < 0.75)
+                return 2.0 - 4.0 * q;
+            return 4.0 * q - 4.0;
+        }
+        // random: a new value each cycle, a half-cosine glide to it (so the pitch moves, never jumps)
+        f64 c = 0.5 - 0.5 * cos(3.141592653589793 * q);
+        return r_prev[k] + (r_next[k] - r_prev[k]) * c;
+    }
+
+    process
+    {
+        f32 rate = cast(EC.samplerate, f32);
+        if (!(rate >= 8000.0))
+            rate = 48000.0;
+        f32 ms = rate * 0.001;            // samples per ms
+        c_lp = 1.0 - exp(-6.283185307179586 * 4000.0 / rate);
+        c_ha = 1.0 - exp(-1.0 / (0.0005 * rate));   // highs: 0.5 ms attack, 60 ms release
+        c_hr = 1.0 - exp(-1.0 / (0.06 * rate));
+        c_la = 1.0 - exp(-1.0 / (0.005 * rate));    // level: 5 ms attack, 150 ms release
+        c_lr = 1.0 - exp(-1.0 / (0.15 * rate));
+        if (!inited)
+        {
+            for (i32 k = 0; (k < 2); ++k)
+            {
+                ph[k] = 0.5 * cast(k, f64);
+                r_prev[k] = rnd();
+                r_next[k] = rnd();
+                wow_from[k] = 0.0;
+                wow_t[k] = rnd();
+                wow_c[k] = 0.0;
+                wow_p[k] = 0.0;
+                flu_ph[k] = 0.37 * cast(k, f64);
+                flu_n[k] = 1.0;
+                tau_s[k] = varispeed;
+                wow_rate[k] = 1.0 + 0.04 * rnd();
+                flu_rate[k] = 1.0 + 0.04 * rnd();
+                wow_amt[k] = 1.0 + 0.04 * rnd();
+                flu_amt[k] = 1.0 + 0.04 * rnd();
+            }
+            inited = true;
+        }
+
+        // input_mode
+        f32<2> x = in;
+        f32 il = x[0];
+        f32 ir = x[1];
+        if (input_mode == 0)
+        {
+            il = 0.5 * (x[0] + x[1]);
+            ir = il;
+        }
+        if (input_mode == 1)
+            ir = il;
+        if (input_mode == 2)
+            il = ir;
+        hl[w] = il;
+        hr[w] = ir;
+
+        // the instance's own seed: from its first 4096 non-silent samples. Then new rates and depths
+        // (they change by at most 4 %, and the delay glides, so nothing jumps); the random values that
+        // follow (wow targets, random LFO steps) come from the new seed.
+        if (ent_n < 4096)
+        {
+            f64 a = cast(fabs(il) + fabs(ir), f64);
+            if (a > 0.0)
+            {
+                ent = ent * 1.6180339887498949 + a * 9301.0 + cast(ent_n, f64) * 0.000123;
+                ent = ent - floor(ent);
+                ent_n = ent_n + 1;
+                if (ent_n == 4096)
+                {
+                    seed = 1.0 + floor(ent * 2147483645.0);
+                    for (i32 j = 0; (j < 2); ++j)
+                    {
+                        wow_rate[j] = 1.0 + 0.04 * rnd();
+                        flu_rate[j] = 1.0 + 0.04 * rnd();
+                        wow_amt[j] = 1.0 + 0.04 * rnd();
+                        flu_amt[j] = 1.0 + 0.04 * rnd();
+                    }
+                }
+            }
+        }
+
+        // source delay: a fixed number of samples (the latency the device reports)
+        i32 adv = ADVANCE_SAMPLES;
+        f32 src_s = cast(adv, f32) / ms;           // in ms at this sample rate
+
+        // LFO speed (cycles per sample)
+        f64 cps = cast(fmax(0.02, fmin(10.0, speed)), f64) / cast(rate, f64);
+        if (sync_on)
+        {
+            f64 beats = 1.0;
+            if (cycle == 1) beats = 2.0;
+            if (cycle == 2) beats = 4.0;
+            if (cycle == 3) beats = 8.0;
+            if (cycle == 4) beats = 16.0;
+            if (cycle == 5) beats = 32.0;
+            if (cycle == 6) beats = 64.0;
+            cps = cast(beats_per_frame, f64) / beats;
+        }
+        f64 wp = 0.5 + 0.45 * cast(fmax(-100.0, fmin(100.0, warp)), f64) / 100.0;
+        f64 wow_cps = 0.7 / cast(rate, f64);       // wow segments about 1.4 s long
+        f64 flu_cps = 7.3 / cast(rate, f64);
+
+        f32 lo = 0.2 - src_s;                       // how far ahead a double may go (ms): never at or past now
+        i32 nd = 1;
+        if (doubles == 1)
+            nd = 2;
+
+        f32 dl0 = 0.0;
+        f32 dr0 = 0.0;
+        f32 dl1 = 0.0;
+        f32 dr1 = 0.0;
+        for (i32 k = 0; (k < 2); ++k)
+        {
+            ph[k] = ph[k] + cps;
+            if (ph[k] >= 1.0)
+            {
+                ph[k] = ph[k] - floor(ph[k]);
+                r_prev[k] = r_next[k];
+                r_next[k] = rnd();
+            }
+            wow_c[k] = wow_c[k] + wow_cps * wow_rate[k];
+            if (wow_c[k] >= 1.0)
+            {
+                wow_c[k] = 0.0;
+                wow_from[k] = wow_t[k];
+                wow_t[k] = rnd();
+                flu_n[k] = 0.6 + 0.4 * rnd();
+            }
+            f64 wc = 0.5 - 0.5 * cos(3.141592653589793 * wow_c[k]);
+            wow_p[k] = wow_from[k] + (wow_t[k] - wow_from[k]) * wc;
+            flu_ph[k] = flu_ph[k] + flu_cps * flu_rate[k];
+            if (flu_ph[k] >= 1.0)
+                flu_ph[k] = flu_ph[k] - 1.0;
+            f64 m = 0.0;
+            if (shape == 3)
+            {
+                // Modulator: the Mod knob (moved by a Bitwig modulator); the second double moves the other way
+                m = cast(fmax(-100.0, fmin(100.0, mod_in)), f64) / 100.0;
+                if (k == 1)
+                    m = -m;
+            }
+            else
+                m = lfo(k, ph[k], shape, wp);
+            // wow: up to +-1 ms over ~1.4 s (a few cents), flutter: up to +-0.03 ms at 7.3 Hz
+            f64 t = cast(varispeed, f64) + cast(depth_ms, f64) * m
+                    + cast(wow, f64) * 0.01 * wow_amt[k] * wow_p[k]
+                    + cast(flutter, f64) * 0.0003 * flu_amt[k] * flu_n[k] * sin(6.283185307179586 * flu_ph[k]);
+            if (k == 0)
+                dev0 = cast(t, f32) - varispeed;
+            f32 tt = fmax(lo, fmin(40.0 + 20.0 + 1.5, cast(t, f32)));
+            tau_s[k] = tau_s[k] + (tt - tau_s[k]) * (1.0 / (0.03 * rate));   // knob moves glide like varispeed
+            f32 d = (src_s + tau_s[k]) * ms;
+            if (k == 0)
+            {
+                dl0 = tap(0, d);
+                dr0 = tap(1, d);
+            }
+            else
+            {
+                dl1 = tap(0, d);
+                dr1 = tap(1, d);
+            }
+        }
+
+        // source: an exact tap (whole samples)
+        f32 sl = il;
+        f32 sr = ir;
+        if (adv > 0)
+        {
+            i32 q = w - adv;
+            if (q < 0)
+                q = q + 32768;
+            sl = hl[q];
+            sr = hr[q];
+        }
+
+        f32 sg = dbgain(src_level);
+        if (src_mute)
+            sg = 0.0;
+        if (src_phase)
+            sg = -sg;
+        f32 dg = dbgain(dbl_level);
+        if (dbl_mute)
+            dg = 0.0;
+        if (dbl_phase)
+            dg = -dg;
+        if (nd == 2)
+            dg = dg * 0.7071067811865476;          // two doubles: about the same loudness as one
+
+        f32 yl = 0.0;
+        f32 yr = 0.0;
+        // pan: equal power for a mono_check input_mode, balance for stereo
+        bool st = (input_mode == 3);
+        for (i32 j = 0; (j < 3); ++j)
+        {
+          if (j < 2 || nd == 2)
+          {
+            f32 a = sl;
+            f32 b = sr;
+            f32 g = sg;
+            f32 pn = src_pan;
+            f32 drv = src_drive;
+            if (j >= 1)
+            {
+                a = dl0;
+                b = dr0;
+                if (j == 2)
+                {
+                    a = dl1;
+                    b = dr1;
+                }
+                g = dg;
+                pn = dbl_pan;
+                drv = dbl_drive;
+                if (j == 2)
+                    pn = -dbl_pan;
+            }
+            f32 td = fmax(0.0, fmin(1.0, drv / 24.0));
+            a = sat(tape(a, j * 2, td), drv) * g;
+            b = sat(tape(b, j * 2 + 1, td), drv) * g;
+            f32 p = fmax(-1.0, fmin(1.0, pn / 100.0));
+            if (st)
+            {
+                f32 gl = fmin(1.0, 1.0 - p);
+                f32 gr = fmin(1.0, 1.0 + p);
+                yl = yl + a * gl;
+                yr = yr + b * gr;
+            }
+            else
+            {
+                f32 an = 0.7853981633974483 * (p + 1.0);
+                yl = yl + a * cos(an) * 1.4142135623730951;
+                yr = yr + a * sin(an) * 1.4142135623730951;
+            }
+          }
+        }
+
+        // bass mono_check: complementary split (TPT state variable filter, Q 0.5), the lows summed to mono_check
+        if (bass_mono)
+        {
+            f32 fc = fmax(20.0, fmin(1000.0, bass_freq));
+            f32 wa = 3.141592653589793 * fc / rate;
+            f32 gg = sin(wa) / cos(wa);
+            f32 kk = 2.0;                            // 1/Q
+            f32 a1 = 1.0 / (1.0 + gg * (gg + kk));
+            f32 v1 = a1 * (bp_l + gg * (yl - lp_l));
+            f32 v2 = lp_l + gg * v1;
+            bp_l = 2.0 * v1 - bp_l;
+            lp_l = 2.0 * v2 - lp_l;
+            f32 lowl = v2;
+            f32 u1 = a1 * (bp_r + gg * (yr - lp_r));
+            f32 u2 = lp_r + gg * u1;
+            bp_r = 2.0 * u1 - bp_r;
+            lp_r = 2.0 * u2 - lp_r;
+            f32 lowr = u2;
+            f32 lowm = 0.5 * (lowl + lowr);
+            yl = yl - lowl + lowm;
+            yr = yr - lowr + lowm;
+        }
+        if (mono_check)
+        {
+            f32 mm = 0.5 * (yl + yr);
+            yl = mm;
+            yr = mm;
+        }
+        f32 og = dbgain(output);
+        out[0] = yl * og;
+        out[1] = yr * og;
+
+        w = w + 1;
+        if (w >= 32768)
+            w = 0;
+
+        // spool: runs while there is sound (level above about -60 dB), spinning up in ~0.4 s and running
+        // down in ~1.5 s; 0.25 turns per second, a little faster or slower with double 1's pitch (8x, +-30 %)
+        f32 lev = fmax(fabs(il), fabs(ir));
+        env = fmax(lev, env * (1.0 - 1.0 / (0.2 * rate)));
+        f32 want = 0.0;
+        if (env > 0.001)
+            want = 1.0;
+        if (want > motor)
+            motor = fmin(1.0, motor + 1.0 / (0.4 * rate));
+        else
+            motor = fmax(0.0, motor - 1.0 / (1.5 * rate));
+        f32 slope = (tau_s[0] - tau_prev) * 0.001 * rate;      // d(delay)/dt: + = the double sounds lower
+        tau_prev = tau_s[0];
+        f32 spd = fmax(0.7, fmin(1.3, 1.0 - 8.0 * slope));   // only slightly with the movement
+        spool = spool + cast(motor * spd * 0.25 * 6.283185307179586 / rate, f64);
+        if (spool > 6.283185307179586)
+            spool = spool - 6.283185307179586;
+        ui_r[0] = cast(spool, f32);
+        ui_r[1] = motor;
+        ui_r[2] = varispeed;                                  // the Vari layout's large knob
+        ui_r[3] = 0.0;
+
+        // modulation display: a point every 90 ms, scaled to the reach of Range, wow and flutter
+        hcount = hcount + 1;
+        if (hcount >= cast(0.09 * rate, i32))
+        {
+            hcount = 0;
+            f32 reach = fmax(0.05, depth_ms + (wow * 0.01 + flutter * 0.0003) * 1.04);   // wow and flutter depths can be 4 % more
+            for (i32 i = 0; (i < 33); ++i)
+                hist[i] = hist[i + 1];
+            hist[33] = fmax(-1.0, fmin(1.0, dev0 / reach));
+        }
+        // drawing j shows points 11 j .. 11 j + 11 (its four-lane inputs: 3 per drawing)
+        ui_m0[0] = hist[0];  ui_m0[1] = hist[1];  ui_m0[2] = hist[2];  ui_m0[3] = hist[3];
+        ui_m1[0] = hist[4];  ui_m1[1] = hist[5];  ui_m1[2] = hist[6];  ui_m1[3] = hist[7];
+        ui_m2[0] = hist[8];  ui_m2[1] = hist[9];  ui_m2[2] = hist[10]; ui_m2[3] = hist[11];
+        ui_m3[0] = hist[11]; ui_m3[1] = hist[12]; ui_m3[2] = hist[13]; ui_m3[3] = hist[14];
+        ui_m4[0] = hist[15]; ui_m4[1] = hist[16]; ui_m4[2] = hist[17]; ui_m4[3] = hist[18];
+        ui_m5[0] = hist[19]; ui_m5[1] = hist[20]; ui_m5[2] = hist[21]; ui_m5[3] = hist[22];
+        ui_m6[0] = hist[22]; ui_m6[1] = hist[23]; ui_m6[2] = hist[24]; ui_m6[3] = hist[25];
+        ui_m7[0] = hist[26]; ui_m7[1] = hist[27]; ui_m7[2] = hist[28]; ui_m7[3] = hist[29];
+        ui_m8[0] = hist[30]; ui_m8[1] = hist[31]; ui_m8[2] = hist[32]; ui_m8[3] = hist[33];
+
+        ui_a[0] = tau_s[0];
+        ui_a[1] = tau_s[1];
+        ui_a[2] = cast(nd, f32);
+        ui_a[3] = src_s;
+    }
+}

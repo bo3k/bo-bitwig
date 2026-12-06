@@ -1,0 +1,89 @@
+// bo Conv: the Grid's signal (4 stereo frames per call, 4 x the project rate) down to one stereo frame per call
+// for the convolution engine, which expects plain stereo at the project rate, and the Wet Gain (linear, smoothed). 4th-order Butterworth low-pass at
+// 0.42 x the project rate, then every 4th frame, then the pre-delay.
+component BoConvDown
+{
+   const f32 PI = 3.141592653589793;
+   audio_inport f32<2>[4] input;
+   audio_outport f32<2> output;
+   audio_inport f32 predelay = 0.0;  // seconds, 0 .. 0.5
+   audio_inport f32 wetgain = 0.1;   // Volume: linear, 0 .. 1 (-inf .. 0 dB), -20 dB default
+   audio_outport f32 gain;           // the engine's required mono "gain" input (Wet Gain, linear)
+
+   const i32 PRE_MAX = 500 * EC.samplerate / 1000 + 4;
+   f32<>[PRE_MAX] lineL;           // heap buffers: each element a 1-wide vector, read and written as [0]
+   f32<>[PRE_MAX] lineR;
+   i32 wpos = 0;
+   f32 dly = 0.0;                    // smoothed pre-delay in samples
+   f32 wg = 0.1;                     // smoothed wet gain, linear
+
+   bool ready = false;
+   f32 c1a = 0.0;
+   f32 c2a = 0.0;
+   f32 c3a = 0.0;
+   f32 c1b = 0.0;
+   f32 c2b = 0.0;
+   f32 c3b = 0.0;
+   f32<2> s1a;
+   f32<2> s2a;
+   f32<2> s1b;
+   f32<2> s2b;
+   f32<2> xs;
+
+   process
+   {
+      if (!ready)
+      {
+         f32 w = PI * 0.42 / 4.0;
+         f32 g = sin(w) / cos(w);
+         c1a = 1.0 / (1.0 + g * (g + 1.0 / 0.5411961));
+         c2a = g * c1a;
+         c3a = g * c2a;
+         c1b = 1.0 / (1.0 + g * (g + 1.0 / 1.3065630));
+         c2b = g * c1b;
+         c3b = g * c2b;
+         ready = true;
+      }
+      f32<2> two = <2.0, 2.0>;
+      for (i32 i = 0; i < 4; i++)
+      {
+         f32<2> x = input[i];
+         f32<2> v3 = x - s2a;
+         f32<2> v1 = <c1a, c1a> * s1a + <c2a, c2a> * v3;
+         f32<2> v2 = s2a + <c2a, c2a> * s1a + <c3a, c3a> * v3;
+         s1a = two * v1 - s1a;
+         s2a = two * v2 - s2a;
+         f32<2> u3 = v2 - s2b;
+         f32<2> u1 = <c1b, c1b> * s1b + <c2b, c2b> * u3;
+         f32<2> u2 = s2b + <c2b, c2b> * s1b + <c3b, c3b> * u3;
+         s1b = two * u1 - s1b;
+         s2b = two * u2 - s2b;
+         xs = u2;
+      }
+      // pre-delay at the project rate: smoothed, linearly interpolated
+      f32 fs = EC.samplerate.f32;
+      f32 target = fmax(0.0, fmin(0.5, predelay)) * fs;
+      dly = dly + (target - dly) * 0.001;
+      lineL[wpos][0] = xs[0];
+      lineR[wpos][0] = xs[1];
+      f32 rp = wpos.f32 - dly;
+      if (rp < 0.0)
+         rp += PRE_MAX.f32;
+      i32 i0 = floor(rp).i32;
+      f32 fr = rp - floor(rp);
+      if (i0 >= PRE_MAX)
+         i0 -= PRE_MAX;
+      i32 i1 = i0 + 1;
+      if (i1 >= PRE_MAX)
+         i1 -= PRE_MAX;
+      f32 yl = lineL[i0][0] + (lineL[i1][0] - lineL[i0][0]) * fr;
+      f32 yr = lineR[i0][0] + (lineR[i1][0] - lineR[i0][0]) * fr;
+      output = <yl, yr>;
+      wpos += 1;
+      if (wpos >= PRE_MAX)
+         wpos = 0;
+      f32 gt = fmax(0.0, fmin(1.0, wetgain));
+      wg = wg + (gt - wg) * 0.002;
+      gain = wg;
+   }
+}

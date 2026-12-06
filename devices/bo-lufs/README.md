@@ -9,4 +9,4 @@ A loudness meter after ITU-R BS.1770 and EBU R128. The audio passes untouched.
 
 [bo Master](../../mods/bo-master) shows its readings under its VU meter.
 
-**Download:** [bo-LUFS.bwdevice](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-LUFS.bwdevice)
+**Download:** [bo-LUFS.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-LUFS.zip)

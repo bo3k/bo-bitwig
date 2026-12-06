@@ -1,0 +1,28 @@
+# Project: Plug-in Locations
+
+<img src="media/plug-ins.png" alt="Show All: where each plug-in is used" height="520"> <img src="media/missing.png" alt="Missing: Delete Selected / Delete All" height="520">
+
+Extends the **Plug-ins** tab of Bitwig's Project panel (Settings · Info · Sections · Files · Plug-ins).
+
+## Where is each plug-in used?
+
+Every plug-in in the list gets a small triangle. Click it (or double-click the name) to unfold the plug-in: one line per device that uses it, with its place in the project:
+
+`Drums › Drum Machine › Kick › Pro-Q 4`
+
+Track, chains and container devices down to the device (the device's own name is added when it was renamed). Click a line to mark it (Shift- or Ctrl-click marks more), double-click it to go there: its track is selected and scrolled into view in the arranger, and the device is selected; nested chains (FX Layer layers, Chains, FX slots) on the way are opened, and the device panel scrolls to it. The number at the right of a plug-in says how many devices use it.
+
+## Delete plug-ins
+
+Two buttons sit under the list. In **Show All** they work on every plug-in, in **Missing** only on missing ones:
+
+- **Delete Selected**: deletes every device of the selected plug-ins, and the device lines you marked. Click a plug-in's name to select it; Shift-click or Ctrl-click (Cmd-click on macOS) to add or remove more.
+- **Delete All**: deletes every plug-in device in the project (in Missing: every device whose plug-in is missing).
+
+Both are one undo step: Ctrl+Z brings the devices back.
+
+## Notes
+
+- Built against Bitwig 6.1.4, tested in 6.1.7 and 6.1.10.
+- In development (0.1.0-dev.7). **Download:** [used-plugins-paths.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/used-plugins-paths.zip) (or `used-plugins-paths-<version>.zip`).
+- No frameworks needed.
