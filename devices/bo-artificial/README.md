@@ -25,7 +25,7 @@ Click the logo to switch between the two layouts: **Vari** (a large Varispeed in
 ## Notes
 
 - Beta: works in Bitwig 6.1.4, 6.1.7 and 6.1.10.
-- Revision 2 (7 Dec 2026): the displays and the large Varispeed knob follow Bitwig's interface scale. Before, they were drawn for 125 % only and were misplaced at 100 % and other scales. Delete the device and insert it again to get the new drawings. Presets keep the drawings of the device they were saved from: load a preset saved with revision 1 into a fresh device and save it again (or set the same values on a fresh device and save).
+- Revision 2 (7 Dec 2026): the displays and the large Varispeed knob follow Bitwig's interface scale. Before, they were drawn for 125 % only and were misplaced at 100 % and other scales. Delete the device and insert it again to get the new drawings. Presets keep the drawings of the device they were saved from, and loading one brings them back: to update a preset saved with revision 1, set its values on a freshly inserted device and save it under the same name.
 - A plain version with no latency is planned.
 
 ## Building
