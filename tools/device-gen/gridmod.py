@@ -1,6 +1,6 @@
 """Helpers for Grid modules (.bwmodule): atoms, panel items, the document. Used by the bo Grid modules' builders.
 
-Field ids and enum codes: bitwig.jar 6.1.7 and Bitwig's own modules (read from live instances with bo Grid MCP);
+Field ids and enum codes: bitwig.jar 6.1.7 and Bitwig's own modules (read from live instances in Bitwig);
 the format is tested by Polarity's Grid modules and bo EQ1. See BUILDING.md, "Grid modules".
 """
 import math

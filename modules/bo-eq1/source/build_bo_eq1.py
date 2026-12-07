@@ -9,7 +9,7 @@ wired as in Bitwig's own SVF module: a device-input proxy (PITCH_IN) scaled by t
 
 Module format as in bo Grid Dummy (revision 3 tested 4 Dec 2026) and Polarity's Grid modules;
 the layout, knob sizes, colours and the jack/attenuator/key-tracking wiring follow Bitwig's own SVF
-module (structure read from a live instance with bo Grid MCP). Codes of the panel enums are from
+module (structure read from a live instance in Bitwig). Codes of the panel enums are from
 bitwig.jar 6.1.7 (knob size, knob style, colours, label and button styles, brightness).
 """
 from __future__ import annotations

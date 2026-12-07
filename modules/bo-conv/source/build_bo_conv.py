@@ -107,7 +107,7 @@ def build() -> bytes:
     jack_out = output_jack("OUT", "Signal Out", 640, 220, up, 0)
 
     W, H = PANEL
-    # ---- the display, rebuilt from the Convolution device's own panel (read live through the Grid MCP):
+    # ---- the display, rebuilt from the Convolution device's own panel (read from a live instance in Bitwig):
     # impulse item, time-range layer (yellow S / E handles and lines), envelope layer (red line through
     # S / M / E points), bottom bar (mode buttons, channels, length)
     YEL, RED_C, BLUE_C, LGREY = 2, 0, 4, 8          # panel colour ids (RED 0, YELLOW 2, BLUE 4, LIGHT_GREY 8)
@@ -218,7 +218,7 @@ def build() -> bytes:
                             text(0x1862, NAME), flag(0x1863, True), u16(0x197A, INHERIT), u8(0x1865, 3)])
     panel = Obj(0x690, [text(0x1843, "Main"), obj(0x1844, root_item), u8(0x1858, W), u8(0x1859, H),
                         lst(0x1885, [expression("DEVICE_NAME", root_item, A_TITLE), *display_expr])])
-    # Inspector, copied from the Convolution device's own Inspector panel (read live through the Grid MCP):
+    # Inspector, copied from the Convolution device's own Inspector panel (read from a live instance in Bitwig):
     # number fields in display style, times yellow with the time in ms as their text, levels red
     IW, IH = 39, 47
     YELLOW, RED_C, GREY_C = 2, 0, 13
