@@ -5,9 +5,8 @@
 // there is sound, faster or slower with the doubles' varispeed movement). The specular stays with the
 // light; the bevels of the windows are lit from the upper left.
 uniform float4 audioLow;
-// Bitwig passes screen pixels; UI_SCALE (the interface scale, set at build time) turns them into
-// panel pixels at 100 % (4 per unit)
-const float SC = 4. * UI_SCALE;
+// Bitwig passes screen pixels; UI_SCALE (the interface scale, worked out from iResolution by the build
+// script) turns them into panel pixels at 100 % (4 per unit)
 const float CX = 552., CY = 106., R = 96.;      // the right edge, the middle, 24 units
 
 float sdTrap(float2 p, float r1, float r2, float he) {

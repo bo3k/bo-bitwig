@@ -4,6 +4,8 @@ Each release on the [Releases](https://github.com/bo3k/bo-bitwig/releases) page 
 
 ## 2026-12-06
 
+**Fix (7 Dec, `bo-Artificial.zip` replaced):** bo Artificial revision 2: its displays and large Varispeed knob follow Bitwig's interface scale (they were misplaced at anything but 125 %).
+
 Everything runs on **Bitwig 6.1.4, 6.1.7 and 6.1.10**.
 
 **New**

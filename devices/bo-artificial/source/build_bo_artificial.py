@@ -16,7 +16,8 @@ from bwgen import Device, ButtonStyle, Origin, Domain  # noqa: E402
 
 
 ADVANCE = 960      # samples: 20 ms at 48 kHz, 21.8 at 44.1, 10 at 96
-UI_SCALE = 1.25    # Bitwig's interface scale the shaders are drawn for (they get screen pixels)
+# The shaders get screen pixels. Each drawing works out Bitwig's interface scale from its own view size:
+# UI_SCALE in a shader becomes (iResolution.x / <the drawing's width in panel pixels at 100 %>), see ui_scale().
 
 
 BUTTON_GREY = 0.24  # the patch behind buttons and button groups (the panel is 0.078)
@@ -41,8 +42,17 @@ def png_without_c2pa(path):
 
 
 def shader(name):
-    return (HERE / name).read_text().replace("UI_SCALE", f"{UI_SCALE:.4f}") \
+    return (HERE / name).read_text() \
         .replace("BG_TOP", f"{BG_TOP:.3f}").replace("BG_BOTTOM", f"{BG_BOTTOM:.3f}")
+
+
+def ui_scale(dev):
+    """Every drawing follows Bitwig's interface scale (100 %, 125 %, 150 % ...): iResolution is the drawing's
+    view size in screen pixels, its rect is in units of 4 panel pixels. (Until revision 2 the scale was fixed
+    at 1.25 at build time, and the drawings were misplaced at any other scale.)"""
+    for d_ in dev.displays:
+        assert "UI_SCALE" in d_.shader, d_.id
+        d_.shader = d_.shader.replace("UI_SCALE", f"(iResolution.x / {d_.rect[2] * 4}.)")
 
 
 def bo_artificial(advance=ADVANCE, logo_button=False) -> Device:
@@ -61,6 +71,7 @@ def bo_artificial(advance=ADVANCE, logo_button=False) -> Device:
                   .replace("value_inport<bool> layout;", "value_inport<bool> layout;" if logo_button else "value_inport<i32> layout; "),
         description="Artificial double tracking, after the Abbey Road tape method: one or two doubles that drift "
                     "in time and pitch (varispeed, LFO free or tempo-synced, wow, flutter), drive, pan, bass mono",
+        revision=2,           # 2: the drawings follow Bitwig's interface scale
         prevent_sleep=True,   # the large Varispeed and the displays follow the controls without audio
         tags="adt double tracking doubler tape varispeed chorus vocal width",
         panel_size=(138, 53),
@@ -285,6 +296,7 @@ def bo_artificial(advance=ADVANCE, logo_button=False) -> Device:
         items.remove(vk_)
         items.append(vk_)
         panel.field(0x1885).value = rules
+    ui_scale(dev)
     dev.post_graph = post
     return dev
 

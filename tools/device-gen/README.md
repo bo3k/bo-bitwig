@@ -38,6 +38,9 @@ Since the generator, no Polarity files are needed to build.
 
 - A drawing component (class `0x1588`) holds an SkSL fragment shader (field `0x3FBC`,
   `half4 main(float2 fragCoord)`, `iResolution` = view size in pixels, y down).
+- `fragCoord` and `iResolution` are **screen pixels**, so they grow with Bitwig's interface scale. Work out the
+  scale from the view size (`iResolution.x / (rect width in units × 4)`) and never hard-code it: a fixed scale
+  draws correctly at that one setting only.
 - Its first input slots become `uniform float4 audioLow`, `audioMedium` (and `audioHigh`);
   each slot connects to a Nitro output port (`audio_outport<f32<4>>`) by component + port index.
 - A view widget (class `0x158D`) on the panel shows it; widgets listed earlier are drawn underneath.
