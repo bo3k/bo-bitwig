@@ -1,4 +1,4 @@
-package com.bo.mods.pluginpaths;
+package com.bo.mods.projectpanelplugins;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;

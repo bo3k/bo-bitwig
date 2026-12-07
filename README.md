@@ -8,7 +8,7 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
   <tr>
     <td valign="top">
       <img src="mods/bo-master/media/bo-master-crop.png" alt="bo Master 0.4.0" height="545"><br>
-      <img src="mods/used-plugins-paths/media/plug-ins.png" alt="Plug-in Locations" height="420"> <img src="mods/save-incrementally/media/file-menu.png" alt="Save Incrementally in the File menu" width="195" align="top">
+      <img src="mods/bo-project-panel-plugins/media/plug-ins.png" alt="bo ProjectPanelPlugins" height="420"> <img src="mods/save-incrementally/media/file-menu.png" alt="Save Incrementally in the File menu" width="195" align="top">
     </td>
     <td valign="top">
       <img src="modules/media/grid.gif" alt="bo Grid modules in an FX Grid" width="430"><br>
@@ -27,7 +27,7 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
 | [bo Master Toggle](mods/master-bo-toggle) 0.2.0 | Part of bo Master: shortcuts that show or hide bo Master and switch Mono | [master-bo-toggle.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/master-bo-toggle.zip) |
 | [Save Incrementally](mods/save-incrementally) | File menu: saves the project as its next numbered version (`Mix_009` → `Mix_010`) | [save-incrementally.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/save-incrementally.zip) |
 | [Insert Device via Shortcut](mods/insert-device-via-shortcut) | A shortcut for every Bitwig effect and instrument (plus Tool, Chain, Pro-Q 4). You choose the keys | [insert-device-via-shortcut.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/insert-device-via-shortcut.zip) |
-| [Plug-in Locations](mods/used-plugins-paths) **(in development)** | The Project panel's Plug-ins tab shows where each plug-in is used (double-click goes there), plus Delete Selected / Delete All, also for missing plug-ins | [used-plugins-paths.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/used-plugins-paths.zip) |
+| [bo ProjectPanelPlugins](mods/bo-project-panel-plugins) **(in development)** | The Project panel's Plug-ins tab shows where each plug-in is used (double-click goes there), plus Delete Selected / Delete All, also for missing plug-ins | [bo-project-panel-plugins.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-project-panel-plugins.zip) |
 
 **bo Master complete:** [bo-master-complete.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master-complete.zip) has the bo Master mod, bo Master Toggle (its shortcuts) and the three meter devices bo LUFS, bo Spectrum and bo Scope, all in one download.
 

@@ -1,4 +1,4 @@
-package com.bo.mods.pluginpaths;
+package com.bo.mods.projectpanelplugins;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -12,7 +12,7 @@ import bml.api.Bml;
 final class Mod {
     private Mod() {}
 
-    static final Bml.Mod MOD = Bml.mod("used-plugins-paths");
+    static final Bml.Mod MOD = Bml.mod("bo-project-panel-plugins");
 
     static void log(String message) {
         MOD.log(message);

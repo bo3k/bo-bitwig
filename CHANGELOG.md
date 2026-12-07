@@ -2,6 +2,16 @@
 
 Each release on the [Releases](https://github.com/bo3k/bo-bitwig/releases) page is named after its date. Details for each item are on its own page.
 
+## 2026-12-07
+
+**Renamed**
+- **bo ProjectPanelPlugins** 0.1.0-dev.8 (mod, in development) is the new name of **Plug-in Locations** (mod ID `used-plugins-paths`), now one name everywhere: mod ID `bo-project-panel-plugins`, files `bo-project-panel-plugins-<version>.zip` and `bo-project-panel-plugins.zip`. No other changes. Remove Plug-in Locations in Patchbay before adding it: both change the same panel. Plug-in Locations up to 0.1.0-dev.7 stays in the earlier releases.
+
+**Fixed**
+- **bo Artificial revision 2**: its displays and large Varispeed knob follow Bitwig's interface scale (they were misplaced at anything but 125 %).
+
+**Unchanged:** bo Master 0.4.0, bo Master Toggle 0.2.0, Save Incrementally 0.1.0-dev.3, Insert Device via Shortcut 0.1.0-dev.3, bo Curve 1.1, bo Safety, bo LUFS, bo Spectrum 1.1, bo Scope revision 3, the Grid modules.
+
 ## 2026-12-06
 
 **Fix (7 Dec, `bo-Artificial.zip` replaced):** bo Artificial revision 2: its displays and large Varispeed knob follow Bitwig's interface scale (they were misplaced at anything but 125 %).

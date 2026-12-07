@@ -1,4 +1,4 @@
-# Project: Plug-in Locations
+# bo ProjectPanelPlugins
 
 <img src="media/plug-ins.png" alt="Show All: where each plug-in is used" height="520"> <img src="media/missing.png" alt="Missing: Delete Selected / Delete All" height="520">
 
@@ -24,5 +24,6 @@ Both are one undo step: Ctrl+Z brings the devices back.
 ## Notes
 
 - Built against Bitwig 6.1.4, tested in 6.1.7 and 6.1.10.
-- In development (0.1.0-dev.7). **Download:** [used-plugins-paths.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/used-plugins-paths.zip) (or `used-plugins-paths-<version>.zip`).
+- In development (0.1.0-dev.8). **Download:** [bo-project-panel-plugins.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-project-panel-plugins.zip) (or `bo-project-panel-plugins-<version>.zip`).
+- Until 0.1.0-dev.7 this mod was called **Plug-in Locations** (mod ID `used-plugins-paths`). Both change the same panel: remove the old one in Patchbay before adding this one.
 - No frameworks needed.

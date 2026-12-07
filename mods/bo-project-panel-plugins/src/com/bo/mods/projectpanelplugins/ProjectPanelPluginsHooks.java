@@ -1,4 +1,4 @@
-package com.bo.mods.pluginpaths;
+package com.bo.mods.projectpanelplugins;
 
 import bitwig.obf.cLt; // Bitwig's own row of the Plug-ins list
 import bitwig.obf.cLy; // the project's Plug-ins panel (search field, Show All / Missing, the list, the missing note)
@@ -14,8 +14,8 @@ import com.bitwig.flt.document.core.iface.bnq; // an entry of the Plug-ins list
  * - cLA.cfM(entry) makes a list row for an entry by calling cLy.cfM(entry): replaced by our row.
  * - cLy.cfM(filter) runs when the filter or the search text changes: the bar shows or hides.
  */
-public final class UsedPluginsHooks {
-    private UsedPluginsHooks() {}
+public final class ProjectPanelPluginsHooks {
+    private ProjectPanelPluginsHooks() {}
 
     private static cLy building; // the panel being built (on the UI thread)
 

@@ -20,7 +20,7 @@ Built with `tools/mod-build`:
 - `Finish` rewrites the stub package and lists the `opens` a mod needs.
 - `build-mod.sh <mod folder> [framework …]` assembles the installable mod folder and a Patchbay zip (one top folder named after the mod's ID, as Add Mod… requires).
 
-bo Master compiles against Framework: Panels 0.3.0-dev.6 (`build-mod.sh mods/bo-master panel-management-framework`, with that version's `helper.jar` from Patchbay); bo Master Toggle against Framework: Actions and Menus and Framework: Panels (`build-mod.sh mods/master-bo-toggle action-menu-composition-framework panel-management-framework`); Save Incrementally and Insert Device via Shortcut against Framework: Actions and Menus; Plug-in Locations needs no framework (`build-mod.sh mods/used-plugins-paths`).
+bo Master compiles against Framework: Panels 0.3.0-dev.6 (`build-mod.sh mods/bo-master panel-management-framework`, with that version's `helper.jar` from Patchbay); bo Master Toggle against Framework: Actions and Menus and Framework: Panels (`build-mod.sh mods/master-bo-toggle action-menu-composition-framework panel-management-framework`); Save Incrementally and Insert Device via Shortcut against Framework: Actions and Menus; bo ProjectPanelPlugins needs no framework (`build-mod.sh mods/bo-project-panel-plugins`).
 
 bo Master Toggle calls Framework: Panels' click handler for bo Master's button (`Stack.clicked`), which isn't part of the framework's API, by reflection. If a framework version changes it, the shortcut logs why and does nothing.
 
@@ -36,8 +36,8 @@ Two things Patchbay's translation doesn't cover:
 [Patchbay Launcher](https://github.com/arius77R/patchbay-launcher) finds the mods in this repo's releases ([its rules](https://github.com/arius77R/patchbay-launcher/blob/main/docs/PUBLISHING.md)):
 
 - Each mod is one release file `<mod-id>-<version>.zip`, as `build-mod.sh` writes it (`master-bo-0.2.0-dev.1.zip`). A changed mod gets a new version; a released file is never replaced.
-- The finished `mod.json` of each mod, copied from the build output, is at `<mod-id>/mod.json` at the top of the repo (`master-bo/`, `master-bo-toggle/`, `save-incrementally/`, `insert-device-via-shortcut/`, `used-plugins-paths/`). The source stays in `mods/`.
-- Each mod's name starts with one of the Launcher's categories (`Interface: bo Master`, `Interface: bo Master Toggle`, `Project: Save Incrementally`, `Commands: Insert Device via Shortcut`, `Project: Plug-in Locations`), and its frameworks are in `requires`.
+- The finished `mod.json` of each mod, copied from the build output, is at `<mod-id>/mod.json` at the top of the repo (`master-bo/`, `master-bo-toggle/`, `save-incrementally/`, `insert-device-via-shortcut/`, `bo-project-panel-plugins/`). The source stays in `mods/`. `used-plugins-paths/` is kept for the released versions of bo ProjectPanelPlugins under its old name, Plug-in Locations (up to 0.1.0-dev.7).
+- Each mod's name starts with one of the Launcher's categories (`Interface: bo Master`, `Interface: bo Master Toggle`, `Project: Save Incrementally`, `Commands: Insert Device via Shortcut`, `Project: bo ProjectPanelPlugins`), and its frameworks are in `requires`.
 - The devices are found as the `.bwdevice` files in the repo. The Launcher takes each one's type and description from the device table in the top README (`| [name](…) | Type | What it does |`), and its picture from `previews/<name>.png`.
 
 ## Devices
@@ -90,7 +90,7 @@ A Grid module (`.bwmodule`) is built like a device, with the same generator and 
 Each release holds everything, in two forms:
 
 - **For Patchbay Launcher:** each mod as `<mod-id>-<version>.zip` (above).
-- **For the download links in the READMEs** (`releases/latest/download/<file>`), the same files under names that never change: every item as a zip: the mods as `bo-master.zip`, `master-bo-toggle.zip`, `save-incrementally.zip`, `insert-device-via-shortcut.zip`, `used-plugins-paths.zip`; each device as `bo-<Name>.zip` (`bo-Artificial.zip`, `bo-Curve.zip`, `bo-Safety.zip`, `bo-LUFS.zip`, `bo-Spectrum.zip`, `bo-Scope.zip`, holding the `.bwdevice` with its real name); each Grid module as `bo-<Name>.zip` (`bo-EQ1.zip`, `bo-Compressor.zip`, `bo-Reverb.zip`, `bo-Convolution.zip`, with the compact and large `.bwmodule`). Groups: `bo-master-devices.zip` (bo LUFS, bo Spectrum, bo Scope), `bo-grid-modules.zip` (all modules) and `bo-master-complete.zip` (the bo Master and bo Master Toggle mod zips plus the three meter devices).
+- **For the download links in the READMEs** (`releases/latest/download/<file>`), the same files under names that never change: every item as a zip: the mods as `bo-master.zip`, `master-bo-toggle.zip`, `save-incrementally.zip`, `insert-device-via-shortcut.zip`, `bo-project-panel-plugins.zip`; each device as `bo-<Name>.zip` (`bo-Artificial.zip`, `bo-Curve.zip`, `bo-Safety.zip`, `bo-LUFS.zip`, `bo-Spectrum.zip`, `bo-Scope.zip`, holding the `.bwdevice` with its real name); each Grid module as `bo-<Name>.zip` (`bo-EQ1.zip`, `bo-Compressor.zip`, `bo-Reverb.zip`, `bo-Convolution.zip`, with the compact and large `.bwmodule`). Groups: `bo-master-devices.zip` (bo LUFS, bo Spectrum, bo Scope), `bo-grid-modules.zip` (all modules) and `bo-master-complete.zip` (the bo Master and bo Master Toggle mod zips plus the three meter devices).
 
 Old releases stay: Patchbay Launcher reads the versioned mod files from all of them.
 

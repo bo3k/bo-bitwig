@@ -1,4 +1,4 @@
-package com.bo.mods.pluginpaths;
+package com.bo.mods.projectpanelplugins;
 
 import bitwig.obf.dJH; // a mouse press, as a gesture receives it
 import bitwig.obf.dmO; // a callback before each display frame

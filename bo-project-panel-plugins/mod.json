@@ -1,0 +1,133 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "bo-project-panel-plugins",
+    "name": "Project: bo ProjectPanelPlugins",
+    "area": "Project",
+    "version": "0.1.0-dev.8",
+    "author": "Bo",
+    "description": "The project's Plug-ins panel: each plug-in unfolds to the tracks, chains and devices that use it (a click selects that device and scrolls to it), and the Missing list gets Delete Selected and Delete All, which remove the devices of missing plug-ins from the project in one undo step.",
+    "homepage": "https://github.com/bo3k/bo-bitwig/tree/main/mods/bo-project-panel-plugins",
+    "documentation": "readme"
+  },
+  "built_against": {
+    "bitwig_version": "6.1.4",
+    "platform": "windows",
+    "architecture": "x64"
+  },
+  "targets": {
+    "cLy.MRY": {
+      "kind": "method",
+      "owner": "cLy",
+      "name": "MRY",
+      "descriptor": "(Lcom/bitwig/flt/document/core/iface/pHd;)V"
+    },
+    "dWb.HL": {
+      "kind": "method",
+      "owner": "dWb",
+      "name": "HL",
+      "descriptor": "(Ldve;)V"
+    },
+    "cLA.cfM": {
+      "kind": "method",
+      "owner": "cLA",
+      "name": "cfM",
+      "descriptor": "(Lcom/bitwig/flt/document/core/iface/bnq;)Ldve;"
+    },
+    "cLy.cfM": {
+      "kind": "method",
+      "owner": "cLy",
+      "name": "cfM",
+      "descriptor": "(Lcom/bitwig/flt/document/core/iface/bnq;)Ldve;"
+    },
+    "cLy.cfM-2": {
+      "kind": "method",
+      "owner": "cLy",
+      "name": "cfM",
+      "descriptor": "(LcLw;)V"
+    },
+    "drX.init": {
+      "kind": "method",
+      "owner": "drX",
+      "name": "<init>",
+      "descriptor": "()V"
+    },
+    "dve.init": {
+      "kind": "method",
+      "owner": "dve",
+      "name": "<init>",
+      "descriptor": "()V"
+    }
+  },
+  "hooks": [
+    {
+      "id": "panel-building",
+      "target": "cLy.MRY",
+      "transform": "INSERT_AT_ENTRY",
+      "bridge": {
+        "method": "panelBuilding",
+        "descriptor": "(LcLy;)V",
+        "args": [
+          "this"
+        ]
+      }
+    },
+    {
+      "id": "add-delete-buttons",
+      "target": "cLy.MRY",
+      "transform": "REPLACE_INVOKE",
+      "match": {
+        "opcode": "INVOKEVIRTUAL",
+        "target": "dWb.HL",
+        "occurrence": 4
+      },
+      "bridge": {
+        "method": "addLast",
+        "descriptor": "(LdWb;Ldve;)V",
+        "args": []
+      }
+    },
+    {
+      "id": "plugin-row",
+      "target": "cLA.cfM",
+      "transform": "REPLACE_INVOKE",
+      "match": {
+        "opcode": "INVOKEVIRTUAL",
+        "target": "cLy.cfM",
+        "occurrence": 1
+      },
+      "bridge": {
+        "method": "row",
+        "descriptor": "(LcLy;Lcom/bitwig/flt/document/core/iface/bnq;)Ldve;",
+        "args": []
+      }
+    },
+    {
+      "id": "filter-changed",
+      "target": "cLy.cfM-2",
+      "transform": "INSERT_BEFORE_FINAL_RETURN",
+      "bridge": {
+        "method": "filterChanged",
+        "descriptor": "(LcLy;)V",
+        "args": [
+          "this"
+        ]
+      }
+    }
+  ],
+  "opens": [
+    "drX.init",
+    "dve.init"
+  ],
+  "helper": {
+    "jar": "helper.jar",
+    "class": "com.bo.mods.projectpanelplugins.ProjectPanelPluginsHooks"
+  },
+  "resources": {
+    "readme": {
+      "kind": "file",
+      "path": "README.md",
+      "media_type": "text/markdown"
+    }
+  }
+}

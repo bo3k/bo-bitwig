@@ -8,6 +8,6 @@ Patchbay mods. On Patchbay's Mods page, click **Add Mod…** and choose the zip,
 | [bo Master Toggle](master-bo-toggle) | Part of bo Master: a shortcut that shows or hides bo Master | [master-bo-toggle.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/master-bo-toggle.zip) |
 | [Save Incrementally](save-incrementally) | Saves the next numbered version of the project | [save-incrementally.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/save-incrementally.zip) |
 | [Insert Device via Shortcut](insert-device-via-shortcut) | Shortcuts for inserting devices | [insert-device-via-shortcut.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/insert-device-via-shortcut.zip) |
-| [Plug-in Locations](used-plugins-paths) | The Project panel's Plug-ins tab: where each plug-in is used (a double-click goes there), Delete Selected / Delete All. In development | [used-plugins-paths.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/used-plugins-paths.zip) |
+| [bo ProjectPanelPlugins](bo-project-panel-plugins) | The Project panel's Plug-ins tab: where each plug-in is used (a double-click goes there), Delete Selected / Delete All. In development | [bo-project-panel-plugins.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-project-panel-plugins.zip) |
 
 **bo Master complete:** [bo-master-complete.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master-complete.zip): bo Master, bo Master Toggle and the meter devices bo LUFS, bo Spectrum and bo Scope.

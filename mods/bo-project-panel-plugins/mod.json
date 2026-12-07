@@ -1,13 +1,13 @@
 {
   "manifest_version": 2,
   "mod": {
-    "id": "used-plugins-paths",
-    "name": "Project: Plug-in Locations",
+    "id": "bo-project-panel-plugins",
+    "name": "Project: bo ProjectPanelPlugins",
     "area": "Project",
-    "version": "0.1.0-dev.7",
+    "version": "0.1.0-dev.8",
     "author": "Bo",
     "description": "The project's Plug-ins panel: each plug-in unfolds to the tracks, chains and devices that use it (a click selects that device and scrolls to it), and the Missing list gets Delete Selected and Delete All, which remove the devices of missing plug-ins from the project in one undo step.",
-    "homepage": "https://github.com/bo3k/bo-bitwig/tree/main/mods/used-plugins-paths",
+    "homepage": "https://github.com/bo3k/bo-bitwig/tree/main/mods/bo-project-panel-plugins",
     "documentation": "readme"
   },
   "built_against": {
@@ -17,7 +17,7 @@
   },
   "helper": {
     "jar": "helper.jar",
-    "class": "com.bo.mods.pluginpaths.UsedPluginsHooks"
+    "class": "com.bo.mods.projectpanelplugins.ProjectPanelPluginsHooks"
   },
   "targets": {
     "cLy.MRY": {
@@ -71,7 +71,9 @@
       "bridge": {
         "method": "panelBuilding",
         "descriptor": "(LcLy;)V",
-        "args": ["this"]
+        "args": [
+          "this"
+        ]
       }
     },
     {
@@ -111,7 +113,9 @@
       "bridge": {
         "method": "filterChanged",
         "descriptor": "(LcLy;)V",
-        "args": ["this"]
+        "args": [
+          "this"
+        ]
       }
     }
   ],
