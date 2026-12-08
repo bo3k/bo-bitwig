@@ -91,6 +91,7 @@ def with_oversampling(nitro: str) -> str:
             clear_os();
             os_now = -1;
             xf_on = 0;
+            snap = 1;
             init_magic = 715203;
         }
         i32 os_want = os;
@@ -125,6 +126,8 @@ def with_oversampling(nitro: str) -> str:
         f32 sat_r = sat_os(1, em_r);
         os_tick();
 """)
+    # the watchdog also clears the oversampling filters (the init branch runs again on the next sample)
+    sub("            snap = 1;   // watchdog\n", "            snap = 1;   // watchdog\n            init_magic = 0;\n")
     return nitro
 
 
@@ -598,7 +601,7 @@ def bo_sat_test() -> Device:
         name="bo Curve",
         creator="bo",
         uuid_key="bo-devices/bo-sat-test",          # stable UUID: projects keep finding the device
-        revision=2,                                  # version 1.1 (metadata revision_no takes whole numbers): Vintage pointers and lamp follow while bypassed; quicker loading
+        revision=3,                                  # version 1.2 (safety: smoothers snap, NaN-proof input and knobs, watchdog); 2 = version 1.1 (metadata revision_no takes whole numbers): Vintage pointers and lamp follow while bypassed; quicker loading
         nitro=with_oversampling((HERE / "bo_sat.nitro").read_text()),
         description="Saturator: Drive (clean at 0), Output, Curve (soft to hard), Asym, Tone (180 Hz pre/de-emphasis), Mix, Link",
         tags="saturation distortion clipper drive tone asymmetry",

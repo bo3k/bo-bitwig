@@ -499,12 +499,40 @@ final class MasterBoModel {
         }
     }
 
+    // The searches below run once a second. Walking a device's objects (up to 3000 of them) is their costly
+    // part, so while the device found last time is still the first match, only every FULL_SCAN-th search walks
+    // it again; the others keep what was found. A device that was replaced is a new object and is walked at once.
+    private static final int FULL_SCAN = 10;
+    private Object lufsInner, spectrumInner, scopeInner; // the inner object of the device bound last
+    private int lufsScan, spectrumScan, scopeScan;
+
+    /**
+     * Stops every engine stream this model started (bo LUFS's oscilloscopes, bo Spectrum's and bo Scope's
+     * analysers, bo Scope's oscilloscope) and forgets the devices, so the next refresh finds and starts them
+     * again. Called when the panel is hidden or disposed: before, the streams kept running with nobody
+     * reading them, one more set for every window rebuild.
+     */
+    void release() {
+        try { unbindLufsScopes(); } catch (Throwable ignored) { }
+        lufsFound = false;
+        lufsInner = null;
+        try { unbindSpectrum(); } catch (Throwable ignored) { }
+        try { unbindScope(); } catch (Throwable ignored) { }
+        lufsSearchAt = 0;
+        spectrumSearchAt = 0;
+        scopeSearchAt = 0;
+    }
+
     private void findLufs() {
+        Dgc refWas = lufsRefField;
+        oDc triggerWas = lufsTrigger;
+        boolean foundWas = lufsFound;
+        boolean full = lufsScan++ % FULL_SCAN == 0;
         lufsRefField = null;
         lufsTrigger = null;
         lufsFound = false;
         pHd project = window.mtS();
-        if (project == null) { unbindLufsScopes(); return; }
+        if (project == null) { lufsInner = null; unbindLufsScopes(); return; }
         List<RYd> channels = new ArrayList<>();
         if (master != null) channels.add(master);
         kWY root = project.VpW();
@@ -515,9 +543,17 @@ final class MasterBoModel {
             for (Object d : chain.NC()) {
                 if (!(d instanceof jsd device)) continue;
                 if (!isNamed(text(device.Z1C(), ""), "bo LUFS")) continue;
-                if (bindLufs(device.OzW())) return;
+                Object inner = device.OzW();
+                if (!full && foundWas && inner == lufsInner && lufsScopes.size() >= 2) { // still the device bound last
+                    lufsRefField = refWas;
+                    lufsTrigger = triggerWas;
+                    lufsFound = true;
+                    return;
+                }
+                if (bindLufs(inner)) { lufsInner = inner; return; }
             }
         }
+        lufsInner = null;
         unbindLufsScopes();
     }
 
@@ -1286,6 +1322,7 @@ final class MasterBoModel {
     }
 
     private void findSpectrum() {
+        boolean full = spectrumScan++ % FULL_SCAN == 0;
         pHd project = window.mtS();
         if (project == null) { unbindSpectrum(); return; }
         List<RYd> channels = new ArrayList<>();
@@ -1298,8 +1335,11 @@ final class MasterBoModel {
             for (Object d : chain.NC()) {
                 if (!(d instanceof jsd device)) continue;
                 if (!isNamed(text(device.Z1C(), ""), "bo Spectrum")) continue;
-                List<bitwig.obf.WIj> found = findAnalysers(device.OzW());
+                Object inner = device.OzW();
+                if (!full && spectrumFound && inner == spectrumInner && !analysers.isEmpty()) return; // still the device bound last
+                List<bitwig.obf.WIj> found = findAnalysers(inner);
                 if (!found.isEmpty()) {
+                    spectrumInner = inner;
                     if (!found.equals(analysers)) {
                         bindSpectrum(found);
                         findSyncFields(device.OzW());
@@ -1361,6 +1401,7 @@ final class MasterBoModel {
         streams.clear();
         analysers.clear();
         spectrumFound = false;
+        spectrumInner = null;
         clearSpectrum();
         java.util.Arrays.fill(syncFields, null);
     }
@@ -1814,6 +1855,7 @@ final class MasterBoModel {
     }
 
     private void findScope() {
+        boolean full = scopeScan++ % FULL_SCAN == 0;
         pHd project = window.mtS();
         if (project == null) { unbindScope(); return; }
         List<RYd> channels = new ArrayList<>();
@@ -1826,8 +1868,11 @@ final class MasterBoModel {
             for (Object d : chain.NC()) {
                 if (!(d instanceof jsd device)) continue;
                 if (!isNamed(text(device.Z1C(), ""), "bo Scope")) continue;
-                bitwig.obf.anM found = findScopeAtom(device.OzW());
+                Object inner = device.OzW();
+                if (!full && scope != null && inner == scopeInner && scopeModeDevice == device) return; // still the device bound last
+                bitwig.obf.anM found = findScopeAtom(inner);
                 if (found != null) {
+                    scopeInner = inner;
                     if (found != scope) bindScope(found);
                     List<bitwig.obf.WIj> an = findAnalysers(device.OzW());
                     if (!an.equals(scopeAnalysers)) bindScopeAnalysers(an);
@@ -1955,6 +2000,7 @@ final class MasterBoModel {
 
     private void unbindScope() {
         unbindScopeAnalysers();
+        scopeInner = null;
         scopeModeDevice = null;
         scopeModeField = null;
         scopeModeSeen = -1;
@@ -2191,15 +2237,61 @@ final class MasterBoModel {
         }
     }
 
-    /** A line in %LOCALAPPDATA%\\Bitwig Studio\\master-bo.log (BML's own log is not kept without Debug Mode). */
+    // ---------- Debug log ----------
+    //
+    // Off unless asked for: the file %LOCALAPPDATA%\\Bitwig Studio\\master-bo.debug exists (empty is fine), or
+    // the environment variable BO_MASTER_DEBUG is 1. Looked up every 5 s, so the file can be made or removed
+    // while Bitwig runs. Lines go to master-bo.log beside it; at 512 KB that file becomes master-bo.log.1
+    // (replacing the previous one) and a new one starts: 1 MB at most. (BML's own log is not kept without
+    // Debug Mode.)
+    private static final long DEBUG_LOG_MAX = 512 * 1024;
+    private static final long DEBUG_CHECK_MS = 5000;
+    private static volatile boolean debugOn;
+    private static volatile long debugCheckAt;
+    private static long debugSize = -1; // the log's size as far as we know; -1: ask the file system
+
+    private static java.nio.file.Path debugFolder() {
+        String base = System.getenv("LOCALAPPDATA");
+        return base == null || base.isBlank() ? null : java.nio.file.Path.of(base, "Bitwig Studio");
+    }
+
+    static boolean debugEnabled() {
+        long now = System.currentTimeMillis();
+        if (now >= debugCheckAt) {
+            debugCheckAt = now + DEBUG_CHECK_MS;
+            boolean on = false;
+            try {
+                java.nio.file.Path folder = debugFolder();
+                on = folder != null && ("1".equals(System.getenv("BO_MASTER_DEBUG"))
+                        || java.nio.file.Files.exists(folder.resolve("master-bo.debug")));
+            } catch (Throwable ignored) {
+            }
+            debugOn = on;
+        }
+        return debugOn;
+    }
+
+    /** A line in master-bo.log, when the debug log is on (see above). */
     static void debug(String line) {
-        try {
-            String base = System.getenv("LOCALAPPDATA");
-            if (base == null) return;
-            java.nio.file.Path file = java.nio.file.Path.of(base, "Bitwig Studio", "master-bo.log");
-            java.nio.file.Files.writeString(file, java.time.LocalTime.now() + " " + line + System.lineSeparator(),
-                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-        } catch (Throwable ignored) {
+        if (!debugEnabled()) return;
+        synchronized (MasterBoModel.class) {
+            try {
+                java.nio.file.Path folder = debugFolder();
+                if (folder == null) return;
+                java.nio.file.Path file = folder.resolve("master-bo.log");
+                if (debugSize < 0) debugSize = java.nio.file.Files.exists(file) ? java.nio.file.Files.size(file) : 0;
+                if (debugSize >= DEBUG_LOG_MAX) {
+                    java.nio.file.Files.move(file, folder.resolve("master-bo.log.1"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    debugSize = 0;
+                }
+                byte[] bytes = (java.time.LocalTime.now() + " " + line + System.lineSeparator())
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                java.nio.file.Files.write(file, bytes,
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+                debugSize += bytes.length;
+            } catch (Throwable failure) {
+                debugSize = -1; // the file may have been removed or locked: look again next time
+            }
         }
     }
 

@@ -1,10 +1,12 @@
-# bo EQ1 (beta)
+# bo EQ1
 
 ![bo EQ1](media/bo-eq1.png)
 
 One EQ band for Bitwig's Grid (Poly Grid, FX Grid, Note Grid): low shelf, bell, high shelf or tilt. Minimum phase, no latency. It looks and works like Bitwig's own filter modules, with a small display of the band's curve.
 
-**Beta:** works in Bitwig 6.1.7 and 6.1.10. Two sizes, the same EQ:
+**Version 1.0** (2026-12-08, revision 19, large 14), safety: a NaN or infinite sample at the input or the mod jack no longer leaves the filter dead: bad samples are replaced (anything beyond +40 dBFS is held there), and the filter restarts from silence if its state is ever out of range.
+
+Made for and tested on Bitwig 6.1.10; also works in 6.1.7. Two sizes, the same EQ:
 
 - **bo EQ1**: compact, 3 × 2 Grid cells, small knobs, the types as icons.
 - **bo EQ1_large**: 4 × 3 cells, large knobs, a bigger display.

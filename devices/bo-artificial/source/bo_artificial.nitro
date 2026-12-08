@@ -15,6 +15,19 @@
 // complementary SVF split so the sum stays flat), mono_check check, output.
 // Tempo: beats_per_frame from Bitwig's transport (BPM = beats_per_frame * samplerate * 60).
 //   ui_a: double 1 delay (ms, relative to the source), double 2 delay (ms), doubles (1/2), advance (ms)
+//
+// Safety (revision 3):
+//   - input samples go through safe(): not-a-number becomes 0, anything beyond +-100 (+40 dBFS, infinity too)
+//     is held there. Before, one such sample stayed in the tape-compression followers and the bass filter for
+//     good, and an infinite one among the first 4096 made the instance's seed NaN.
+//   - the history is only read where it has been written since the start or the last reset (filled): nothing
+//     that was in memory before, and no old sound after an engine restart, comes out of the doubles.
+//   - knob values are held in their ranges with comparisons only (lim(): a NaN becomes the given default),
+//     so a delay can't be computed from NaN; the sample rate falls back to 48 kHz.
+//   - reset clears everything that holds sound; a watchdog does the same and silences the output if it ever is
+//     NaN or beyond +-10000.
+// Also: the coefficients that depend only on the sample rate are worked out when it changes, not every sample,
+// and each path's drive gains once per sample instead of once per channel.
 struct bo_artificial
 {
     audio_inport<f32<2>> in;
@@ -109,12 +122,50 @@ struct bo_artificial
     f32 c_la = 0.1;
     f32 c_lr = 0.001;
     f32 tau_prev = 0.0;
+    i32 filled = 0;               // samples written to the history since the start or the last reset (up to 32768)
+    f32 c_rate = 0.0;             // the sample rate the coefficients were worked out for
 
     f64 rnd()                     // uniform -1 .. 1 (Park-Miller, exact in f64)
     {
         seed = seed * 16807.0;
         seed = seed - floor(seed / 2147483647.0) * 2147483647.0;
         return seed / 1073741823.5 - 1.0;
+    }
+
+    // a knob value: held within lo .. hi; not-a-number becomes def (comparisons with NaN are false)
+    f32 lim(f32 x, f32 lo, f32 hi, f32 def)
+    {
+        f32 y = def;
+        if (x >= lo && x <= hi)
+            y = x;
+        else if (x > hi)
+            y = hi;
+        else if (x < lo)
+            y = lo;
+        return y;
+    }
+
+    // an input sample: NaN -> 0, held at +-100
+    f32 safe(f32 v)
+    {
+        return lim(v, -100.0, 100.0, 0.0);
+    }
+
+    // everything that holds sound starts again from silence; the history counts as unwritten
+    void clear_state()
+    {
+        filled = 0;
+        lp_l = 0.0;
+        bp_l = 0.0;
+        lp_r = 0.0;
+        bp_r = 0.0;
+        env = 0.0;
+        for (i32 k = 0; (k < 6); ++k)
+        {
+            t_lp[k] = 0.0;
+            t_eh[k] = 0.0;
+            t_el[k] = 0.0;
+        }
     }
 
     f32 dbgain(f32 db)
@@ -125,11 +176,11 @@ struct bo_artificial
     }
 
     // tape-like soft saturation, level-matched: unity for small signals at any drive
-    f32 sat(f32 x, f32 drive_db)
+    // g: the drive as a gain, exp(drive_db * ln(10) / 20), worked out once per path by the caller
+    f32 sat(f32 x, f32 drive_db, f32 g)
     {
         if (drive_db < 0.05)
             return x;
-        f32 g = exp(drive_db * 0.11512925464970229);
         f32 y = x * g;
         if (y > 3.0)
             y = 3.0;
@@ -142,7 +193,8 @@ struct bo_artificial
     // tape compression, scaled by Drive (d = 0 .. 1 over 0 .. 24 dB): the highs above about 4 kHz are turned
     // down as they get loud, at most 4 dB (tape's high-frequency saturation, done as a gain, so nothing aliases),
     // and the whole signal by at most 2 dB as it nears full scale. Quiet material passes unchanged.
-    f32 tape(f32 x, i32 k, f32 d)
+    // rh, rl: the largest reductions as gains, 1 - dbgain(-4 d) and 1 - dbgain(-2 d), once per path by the caller
+    f32 tape(f32 x, i32 k, f32 d, f32 rh, f32 rl)
     {
         if (d < 0.002)
             return x;
@@ -155,7 +207,7 @@ struct bo_artificial
             t_eh[k] = t_eh[k] + (ah - t_eh[k]) * c_hr;
         f32 qh = 4.0 * t_eh[k];                       // half the reduction at highs of about -12 dBFS
         qh = qh * qh;
-        f32 gh = 1.0 - (1.0 - dbgain(-4.0 * d)) * qh / (1.0 + qh);
+        f32 gh = 1.0 - rh * qh / (1.0 + qh);
         f32 y = t_lp[k] + hi * gh;
         f32 al = fabs(y);
         if (al > t_el[k])
@@ -164,16 +216,22 @@ struct bo_artificial
             t_el[k] = t_el[k] + (al - t_el[k]) * c_lr;
         f32 ql = 2.0 * t_el[k];                       // half the reduction at about -6 dBFS
         ql = ql * ql;
-        f32 gl = 1.0 - (1.0 - dbgain(-2.0 * d)) * ql / (1.0 + ql);
+        f32 gl = 1.0 - rl * ql / (1.0 + ql);
         return y * gl;
     }
 
     // Hermite (4-point) read at d samples back from the newest sample, from one history
     f32 tap(i32 ch, f32 d)
     {
-        f32 dd = fmax(1.0, fmin(32760.0, d));
+        f32 dd = d;
+        if (!(dd >= 1.0))             // also for NaN
+            dd = 1.0;
+        if (dd > 32760.0)
+            dd = 32760.0;
         i32 i = cast(floor(dd), i32);
         f32 f = dd - cast(i, f32);
+        if (i + 3 > filled)           // not written yet (after the start or a reset): silence
+            return 0.0;
         i32 p0 = w - i + 1;
         i32 p1 = w - i;
         i32 p2 = w - i - 1;
@@ -230,19 +288,40 @@ struct bo_artificial
         return r_prev[k] + (r_next[k] - r_prev[k]) * c;
     }
 
+    reset
+    {
+        clear_state();
+    }
+
     process
     {
         f32 rate = cast(EC.samplerate, f32);
         if (!(rate >= 8000.0))
             rate = 48000.0;
         f32 ms = rate * 0.001;            // samples per ms
-        c_lp = 1.0 - exp(-6.283185307179586 * 4000.0 / rate);
-        c_ha = 1.0 - exp(-1.0 / (0.0005 * rate));   // highs: 0.5 ms attack, 60 ms release
-        c_hr = 1.0 - exp(-1.0 / (0.06 * rate));
-        c_la = 1.0 - exp(-1.0 / (0.005 * rate));    // level: 5 ms attack, 150 ms release
-        c_lr = 1.0 - exp(-1.0 / (0.15 * rate));
+        if (rate != c_rate)
+        {
+            c_lp = 1.0 - exp(-6.283185307179586 * 4000.0 / rate);
+            c_ha = 1.0 - exp(-1.0 / (0.0005 * rate));   // highs: 0.5 ms attack, 60 ms release
+            c_hr = 1.0 - exp(-1.0 / (0.06 * rate));
+            c_la = 1.0 - exp(-1.0 / (0.005 * rate));    // level: 5 ms attack, 150 ms release
+            c_lr = 1.0 - exp(-1.0 / (0.15 * rate));
+            c_rate = rate;
+        }
+        // the knobs, each held in its range (a NaN becomes the last argument)
+        f32 p_vari = lim(varispeed, -20.0, 40.0, 0.0);
+        f32 p_depth = lim(depth_ms, 0.0, 20.0, 0.0);
+        f32 p_wow = lim(wow, 0.0, 100.0, 0.0);
+        f32 p_flutter = lim(flutter, 0.0, 100.0, 0.0);
+        f32 p_src_drive = lim(src_drive, 0.0, 24.0, 0.0);
+        f32 p_dbl_drive = lim(dbl_drive, 0.0, 24.0, 0.0);
+        f32 p_src_pan = lim(src_pan, -100.0, 100.0, 0.0);
+        f32 p_dbl_pan = lim(dbl_pan, -100.0, 100.0, 0.0);
         if (!inited)
         {
+            clear_state();
+            for (i32 h = 0; (h < 34); ++h)
+                hist[h] = 0.0;
             for (i32 k = 0; (k < 2); ++k)
             {
                 ph[k] = 0.5 * cast(k, f64);
@@ -254,7 +333,7 @@ struct bo_artificial
                 wow_p[k] = 0.0;
                 flu_ph[k] = 0.37 * cast(k, f64);
                 flu_n[k] = 1.0;
-                tau_s[k] = varispeed;
+                tau_s[k] = p_vari;
                 wow_rate[k] = 1.0 + 0.04 * rnd();
                 flu_rate[k] = 1.0 + 0.04 * rnd();
                 wow_amt[k] = 1.0 + 0.04 * rnd();
@@ -265,11 +344,11 @@ struct bo_artificial
 
         // input_mode
         f32<2> x = in;
-        f32 il = x[0];
-        f32 ir = x[1];
+        f32 il = safe(x[0]);
+        f32 ir = safe(x[1]);
         if (input_mode == 0)
         {
-            il = 0.5 * (x[0] + x[1]);
+            il = 0.5 * (il + ir);
             ir = il;
         }
         if (input_mode == 1)
@@ -278,6 +357,8 @@ struct bo_artificial
             il = ir;
         hl[w] = il;
         hr[w] = ir;
+        if (filled < 32768)
+            filled = filled + 1;
 
         // the instance's own seed: from its first 4096 non-silent samples. Then new rates and depths
         // (they change by at most 4 %, and the delay glides, so nothing jumps); the random values that
@@ -309,7 +390,7 @@ struct bo_artificial
         f32 src_s = cast(adv, f32) / ms;           // in ms at this sample rate
 
         // LFO speed (cycles per sample)
-        f64 cps = cast(fmax(0.02, fmin(10.0, speed)), f64) / cast(rate, f64);
+        f64 cps = cast(lim(speed, 0.02, 10.0, 0.3), f64) / cast(rate, f64);
         if (sync_on)
         {
             f64 beats = 1.0;
@@ -321,7 +402,9 @@ struct bo_artificial
             if (cycle == 6) beats = 64.0;
             cps = cast(beats_per_frame, f64) / beats;
         }
-        f64 wp = 0.5 + 0.45 * cast(fmax(-100.0, fmin(100.0, warp)), f64) / 100.0;
+        if (!(cps >= 0.0 && cps <= 0.5))           // also for NaN: the movement stops
+            cps = 0.0;
+        f64 wp = 0.5 + 0.45 * cast(lim(warp, -100.0, 100.0, 0.0), f64) / 100.0;
         f64 wow_cps = 0.7 / cast(rate, f64);       // wow segments about 1.4 s long
         f64 flu_cps = 7.3 / cast(rate, f64);
 
@@ -360,20 +443,22 @@ struct bo_artificial
             if (shape == 3)
             {
                 // Modulator: the Mod knob (moved by a Bitwig modulator); the second double moves the other way
-                m = cast(fmax(-100.0, fmin(100.0, mod_in)), f64) / 100.0;
+                m = cast(lim(mod_in, -100.0, 100.0, 0.0), f64) / 100.0;
                 if (k == 1)
                     m = -m;
             }
             else
                 m = lfo(k, ph[k], shape, wp);
             // wow: up to +-1 ms over ~1.4 s (a few cents), flutter: up to +-0.03 ms at 7.3 Hz
-            f64 t = cast(varispeed, f64) + cast(depth_ms, f64) * m
-                    + cast(wow, f64) * 0.01 * wow_amt[k] * wow_p[k]
-                    + cast(flutter, f64) * 0.0003 * flu_amt[k] * flu_n[k] * sin(6.283185307179586 * flu_ph[k]);
+            f64 t = cast(p_vari, f64) + cast(p_depth, f64) * m
+                    + cast(p_wow, f64) * 0.01 * wow_amt[k] * wow_p[k]
+                    + cast(p_flutter, f64) * 0.0003 * flu_amt[k] * flu_n[k] * sin(6.283185307179586 * flu_ph[k]);
             if (k == 0)
-                dev0 = cast(t, f32) - varispeed;
-            f32 tt = fmax(lo, fmin(40.0 + 20.0 + 1.5, cast(t, f32)));
+                dev0 = cast(t, f32) - p_vari;
+            f32 tt = lim(cast(t, f32), lo, 40.0 + 20.0 + 1.5, p_vari);
             tau_s[k] = tau_s[k] + (tt - tau_s[k]) * (1.0 / (0.03 * rate));   // knob moves glide like varispeed
+            if (!(tau_s[k] >= lo && tau_s[k] <= 61.5))
+                tau_s[k] = tt;
             f32 d = (src_s + tau_s[k]) * ms;
             if (k == 0)
             {
@@ -397,14 +482,19 @@ struct bo_artificial
                 q = q + 32768;
             sl = hl[q];
             sr = hr[q];
+            if (adv + 1 > filled)                  // not written yet: silence
+            {
+                sl = 0.0;
+                sr = 0.0;
+            }
         }
 
-        f32 sg = dbgain(src_level);
+        f32 sg = dbgain(lim(src_level, -60.0, 12.0, -60.0));
         if (src_mute)
             sg = 0.0;
         if (src_phase)
             sg = -sg;
-        f32 dg = dbgain(dbl_level);
+        f32 dg = dbgain(lim(dbl_level, -60.0, 12.0, -60.0));
         if (dbl_mute)
             dg = 0.0;
         if (dbl_phase)
@@ -423,8 +513,8 @@ struct bo_artificial
             f32 a = sl;
             f32 b = sr;
             f32 g = sg;
-            f32 pn = src_pan;
-            f32 drv = src_drive;
+            f32 pn = p_src_pan;
+            f32 drv = p_src_drive;
             if (j >= 1)
             {
                 a = dl0;
@@ -435,14 +525,17 @@ struct bo_artificial
                     b = dr1;
                 }
                 g = dg;
-                pn = dbl_pan;
-                drv = dbl_drive;
+                pn = p_dbl_pan;
+                drv = p_dbl_drive;
                 if (j == 2)
-                    pn = -dbl_pan;
+                    pn = -p_dbl_pan;
             }
             f32 td = fmax(0.0, fmin(1.0, drv / 24.0));
-            a = sat(tape(a, j * 2, td), drv) * g;
-            b = sat(tape(b, j * 2 + 1, td), drv) * g;
+            f32 rh = 1.0 - dbgain(-4.0 * td);
+            f32 rl = 1.0 - dbgain(-2.0 * td);
+            f32 dgn = exp(drv * 0.11512925464970229);
+            a = sat(tape(a, j * 2, td, rh, rl), drv, dgn) * g;
+            b = sat(tape(b, j * 2 + 1, td, rh, rl), drv, dgn) * g;
             f32 p = fmax(-1.0, fmin(1.0, pn / 100.0));
             if (st)
             {
@@ -463,7 +556,7 @@ struct bo_artificial
         // bass mono_check: complementary split (TPT state variable filter, Q 0.5), the lows summed to mono_check
         if (bass_mono)
         {
-            f32 fc = fmax(20.0, fmin(1000.0, bass_freq));
+            f32 fc = lim(bass_freq, 20.0, 1000.0, 120.0);
             f32 wa = 3.141592653589793 * fc / rate;
             f32 gg = sin(wa) / cos(wa);
             f32 kk = 2.0;                            // 1/Q
@@ -488,9 +581,18 @@ struct bo_artificial
             yl = mm;
             yr = mm;
         }
-        f32 og = dbgain(output);
-        out[0] = yl * og;
-        out[1] = yr * og;
+        f32 og = dbgain(lim(output, -24.0, 12.0, -24.0));
+        yl = yl * og;
+        yr = yr * og;
+        // watchdog: NaN or out of all proportion -> silence, and everything that holds sound starts again
+        if (!(fabs(yl) <= 10000.0) || !(fabs(yr) <= 10000.0))
+        {
+            yl = 0.0;
+            yr = 0.0;
+            clear_state();
+        }
+        out[0] = yl;
+        out[1] = yr;
 
         w = w + 1;
         if (w >= 32768)
@@ -515,7 +617,7 @@ struct bo_artificial
             spool = spool - 6.283185307179586;
         ui_r[0] = cast(spool, f32);
         ui_r[1] = motor;
-        ui_r[2] = varispeed;                                  // the Vari layout's large knob
+        ui_r[2] = p_vari;                                  // the Vari layout's large knob
         ui_r[3] = 0.0;
 
         // modulation display: a point every 90 ms, scaled to the reach of Range, wow and flutter
@@ -523,7 +625,7 @@ struct bo_artificial
         if (hcount >= cast(0.09 * rate, i32))
         {
             hcount = 0;
-            f32 reach = fmax(0.05, depth_ms + (wow * 0.01 + flutter * 0.0003) * 1.04);   // wow and flutter depths can be 4 % more
+            f32 reach = fmax(0.05, p_depth + (p_wow * 0.01 + p_flutter * 0.0003) * 1.04);   // wow and flutter depths can be 4 % more
             for (i32 i = 0; (i < 33); ++i)
                 hist[i] = hist[i + 1];
             hist[33] = fmax(-1.0, fmin(1.0, dev0 / reach));

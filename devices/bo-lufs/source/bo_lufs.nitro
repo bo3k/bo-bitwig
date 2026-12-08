@@ -104,6 +104,7 @@ struct bo_lufs
     f32 beat = 0.0;
     f32 bm_sign = 1.0;   // flips every sample: the oscilloscopes only record a signal that crosses zero
     bool inited = false;
+    f64 k_rate = 0.0;             // the sample rate the filters were designed for
     bool dirty = true;
 
     f64 lufs(f64 e)
@@ -132,9 +133,24 @@ struct bo_lufs
         return cast(b, i32);
     }
 
+    // a sample for the measurement only (the audio output is the input, untouched): not-a-number counts
+    // as 0, anything beyond +-1e6 (infinity too) as +-1e6, so one bad sample can't stay in the filters
+    f32 fin(f32 v)
+    {
+        f32 y = 0.0;
+        if (v >= -1000000.0 && v <= 1000000.0)
+            y = v;
+        else if (v > 1000000.0)
+            y = 1000000.0;
+        else if (v < -1000000.0)
+            y = -1000000.0;
+        return y;
+    }
+
     void design_k()
     {
         f64 rate = cast(EC.samplerate, f64);
+        k_rate = rate;
         f64 th1 = 3.141592653589793 * 1681.974450955533 / rate;
         f64 k = sin(th1) / cos(th1);
         f64 q = 0.7071752369554196;
@@ -391,7 +407,8 @@ struct bo_lufs
 
     process
     {
-        if (!inited)
+        // a fresh instance, or a new sample rate: design the filters for it and start the measurement again
+        if (!inited || cast(EC.samplerate, f64) != k_rate)
         {
             inited = true;
             init_all();
@@ -399,10 +416,12 @@ struct bo_lufs
         f32<2> x = in;
         out[0] = x[0];
         out[1] = x[1];
+        f32 ml = fin(x[0]);           // what is measured (a NaN or infinite sample no longer leaves the meter dead)
+        f32 mr = fin(x[1]);
 
         // K-weighting
-        f64 xl = cast(x[0], f64);
-        f64 xr = cast(x[1], f64);
+        f64 xl = cast(ml, f64);
+        f64 xr = cast(mr, f64);
         f64 yl = ab0 * xl + sa1_l;
         sa1_l = ab1 * xl - aa1 * yl + sa2_l;
         sa2_l = ab2 * xl - aa2 * yl;
@@ -421,10 +440,10 @@ struct bo_lufs
         th_pos = th_pos + 1;
         if (th_pos >= 12)
             th_pos = 0;
-        th[th_pos] = x[0];
-        th[th_pos + 12] = x[0];
-        th[24 + th_pos] = x[1];
-        th[24 + th_pos + 12] = x[1];
+        th[th_pos] = ml;
+        th[th_pos + 12] = ml;
+        th[24 + th_pos] = mr;
+        th[24 + th_pos + 12] = mr;
         f32 tp = fmax(tp_channel(0), tp_channel(24));
         tp_blk = fmax(tp_blk, tp);
         tp_max = fmax(tp_max, tp);

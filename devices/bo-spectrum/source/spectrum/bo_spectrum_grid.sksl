@@ -3,33 +3,37 @@
 // rounds their edges, and the overlap showed as darker vertical lines.
 // The analysers' grey face (47, 47, 47, as bo Master's), 0 dB at the top, 72 dB down; faint lines every 12 dB
 // and, as on an equalizer, at 20, 30 .. 90, 100, 200 .. 900, 1k, 2k .. 9k, 10k, 20k Hz (100, 1k and 10k brighter).
+// No loops (they made the shader slow to compile): a pixel finds the one or two lines that can be on it.
 // BO_SPAN: the drawing's width in bands (31 bands of BO_BAND_W units, plus what is left at the right).
 uniform float4 audioLow;
 uniform float4 audioMedium;
 uniform float4 audioHigh;
 
+// 1 on the line of m * 10^d Hz (0 outside 20 Hz .. 20 kHz)
+float boLine(float boM, float boD, float boW, float boX) {
+    float boF = boM * exp2(boD * 3.32192809);                     // m * 10^d
+    float boB = 17. + 10. * log(boF / 1000.) / log(10.);
+    float boOn = step(19.9, boF) * step(boF, 20001.);
+    return boOn * (1. - step(.6, abs(boX - (floor((boB + .5) * boW) + .5))));
+}
+
 half4 main(float2 fragCoord) {
     float2 boRes = iResolution.xy;
     float boW = boRes.x / BO_SPAN;               // one band's column
     float3 boCol = float3(.184, .184, .184);
+    // every 12 dB: the nearest of the five lines
     float boPxDb = boRes.y / 72.;
-    float boG = 0.;
-    for (int k = 1; k < 6; k++) {
-        float boY = floor(float(k) * 12. * boPxDb) + .5;
-        boG = max(boG, 1. - step(.6, abs(fragCoord.y - boY)));
-    }
-    float boGm = 0.;
-    for (int d = 1; d < 5; d++) {
-        for (int m = 1; m < 10; m++) {
-            float boF = float(m) * exp2(float(d) * 3.32192809);       // m * 10^d
-            float boB = 17. + 10. * log(boF / 1000.) / log(10.);
-            float boOn = step(19.9, boF) * step(boF, 20001.);
-            float boX = floor((boB + .5) * boW) + .5;
-            float boHit = boOn * (1. - step(.6, abs(fragCoord.x - boX)));
-            boG = max(boG, boHit * (m == 1 ? 0. : .62));
-            boGm = max(boGm, boHit * (m == 1 ? 1. : 0.));
-        }
-    }
+    float boK = clamp(floor(fragCoord.y / (12. * boPxDb) + .5), 1., 5.);
+    float boG = 1. - step(.6, abs(fragCoord.y - (floor(boK * 12. * boPxDb) + .5)));
+    // the frequencies: 1 .. 9 times each decade; this pixel's frequency lies between two of them
+    float boL = 3. + (fragCoord.x / boW - .5 - 17.) / 10.;        // log10 of the frequency at the pixel's centre
+    float boD = floor(boL);
+    float boM = floor(exp2((boL - boD) * 3.32192809) + .0001);    // 1 .. 9: the line at or below it
+    float boM2 = boM > 8.5 ? 1. : boM + 1.;                       // the next one up (after 9: the next decade's 1)
+    float boD2 = boM > 8.5 ? boD + 1. : boD;
+    float boHit1 = boLine(boM, boD, boW, fragCoord.x), boHit2 = boLine(boM2, boD2, boW, fragCoord.x);
+    boG = max(boG, .62 * max(boHit1 * step(1.5, boM), boHit2 * step(1.5, boM2)));
+    float boGm = max(boHit1 * step(boM, 1.5), boHit2 * step(boM2, 1.5));   // the decades (100, 1k, 10k): brighter
     boCol = mix(boCol, float3(.27, .27, .27), boG);
     boCol = mix(boCol, float3(.33, .33, .33), boGm);
     return half4(half3(boCol), 1.);

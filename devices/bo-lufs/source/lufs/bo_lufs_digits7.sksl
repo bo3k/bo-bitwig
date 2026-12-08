@@ -1,0 +1,64 @@
+// Seven-segment digits for BO LUFS, drawn on whole pixels from a few comparisons. They replace the curved
+// stroke digits (bo_lufs_digits.sksl): those were the slow part of the device's first display, their
+// arcs and distance sums taking Bitwig's shader compiler about a second.
+// Codes: 0-9, 10 '-', 11 '+', 13 blank.
+
+// 1 where pixel p (whole pixels from the cell's top-left) is on character c; the cell is w x h, strokes t thick
+float boSeg7(float2 p, float w, float h, float t, float c) {
+    // the segments each character lights: a 1 (top), b 2 (upper right), c 4 (lower right), d 8 (bottom),
+    // e 16 (lower left), f 32 (upper left), g 64 (middle)
+    float m = c < .5 ? 63. : (c < 1.5 ? 6. : (c < 2.5 ? 91. : (c < 3.5 ? 79. : (c < 4.5 ? 102. : (c < 5.5 ? 109. :
+              (c < 6.5 ? 125. : (c < 7.5 ? 7. : (c < 8.5 ? 127. : (c < 9.5 ? 111. : (c < 11.5 ? 64. : 0.))))))))));
+    float inside = (p.x >= 0. && p.x < w && p.y >= 0. && p.y < h) ? 1. : 0.;
+    float m0 = floor((h - t) * .5);                       // the middle bar's first row
+    float top = p.y < t ? 1. : 0.;
+    float mid = (p.y >= m0 && p.y < m0 + t) ? 1. : 0.;
+    float bot = p.y >= h - t ? 1. : 0.;
+    float left = p.x < t ? 1. : 0.;
+    float right = p.x >= w - t ? 1. : 0.;
+    float upper = p.y < m0 + t ? 1. : 0.;
+    float lower = p.y >= m0 ? 1. : 0.;
+    float on = mod(m, 2.) * top;
+    on = max(on, mod(floor(m / 2.), 2.) * right * upper);
+    on = max(on, mod(floor(m / 4.), 2.) * right * lower);
+    on = max(on, mod(floor(m / 8.), 2.) * bot);
+    on = max(on, mod(floor(m / 16.), 2.) * left * lower);
+    on = max(on, mod(floor(m / 32.), 2.) * left * upper);
+    on = max(on, mod(floor(m / 64.), 2.) * mid);
+    // '+': the minus and an upright as long as it
+    float x0 = floor((w - t) * .5);
+    float up = (c > 10.5 && c < 11.5 && p.x >= x0 && p.x < x0 + t && abs(p.y - m0 - (t - 1.) * .5) <= (w - 1.) * .5) ? 1. : 0.;
+    return inside * max(on, up);
+}
+
+// value v printed right-aligned to xr, top y0, height h: [sign][tens]ones.tenths; no value: --.-
+float boValue(float2 fragPx, float v, float xr, float y0, float h, float plusSign) {
+    float none = step(v, -199.);
+    float a = min(abs(v), 99.94);
+    float n = floor(a * 10. + .5);
+    float tenths = n - 10. * floor(n / 10.);
+    float ones = floor(n / 10.) - 10. * floor(n / 100.);
+    float tens = floor(n / 100.);
+    float sign = step(.05, -v) > .5 ? 10. : (step(.05, v) * plusSign > .5 ? 11. : 13.);
+    float hasTens = none > .5 ? 1. : step(.5, tens);
+    // whole pixels: the cell, the strokes, the gap between characters
+    float cw = floor(h * .5 + .5);
+    float t = max(1., floor(h * .13 + .5));
+    float g = max(2., floor(h * .16 + .5));
+    float x4 = floor(xr) - cw;                            // tenths
+    float xp = x4 - g - t;                                // the point
+    float x2 = xp - g - cw;                               // ones
+    float x1 = x2 - g - cw;                               // tens, or the sign in their place
+    float x0 = x1 - g - cw;                               // the sign left of the tens
+    float c4 = none > .5 ? 10. : tenths;
+    float c2 = none > .5 ? 10. : ones;
+    float c1 = none > .5 ? 10. : (hasTens > .5 ? tens : sign);
+    float c0 = (none < .5 && hasTens > .5) ? sign : 13.;
+    // a pixel lies in one cell at most: one character is worked out
+    float px = floor(fragPx.x), py = floor(fragPx.y - y0);
+    float xo = px >= x4 ? x4 : (px >= x2 ? x2 : (px >= x1 ? x1 : x0));
+    float cc = px >= x4 ? c4 : (px >= x2 ? c2 : (px >= x1 ? c1 : c0));
+    float cov = boSeg7(float2(px - xo, py), cw, h, t, cc);
+    float point = (px >= xp && px < xp + t && py >= h - t && py < h) ? 1. : 0.;
+    return max(cov, point);
+}

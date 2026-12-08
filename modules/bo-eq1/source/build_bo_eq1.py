@@ -40,7 +40,7 @@ CREATOR = "bo"
 DESCRIPTION = "One EQ band: low shelf, bell, high shelf or tilt. Minimum phase, no latency."
 KEYWORDS = "eq equalizer bell shelf tilt filter tone"
 SORT_ORDER = 0
-REVISION = 18 if COMPACT else 13     # compact: inline Tilt icons (r14-18); the large one has text buttons
+REVISION = 19 if COMPACT else 14     # compact: inline Tilt icons (r14-18); the large one has text buttons; r19 / r14: input, knob and state safety
 PANEL = (53, 35) if COMPACT else (62, 53)       # compact 3 x 2 Grid cells; large narrower than 4 x 3
 DOC_VERSION, BODY_OFFSET = 0x00CA, 0x16ED
 

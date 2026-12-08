@@ -17,9 +17,17 @@
 //
 // Profile tables: profiles.py, written into this file by the builder (@TABLES@ below).
 // Bitwig does not zero large arrays: every read checks that its position has been written.
+//
+// Safety (revision 20): input samples go through safe() (NaN -> 0, held at +-100 = +40 dBFS) and the knobs through
+// par(); all state is set on the first call; a read position that rounds up to the end of its line wraps to its
+// start (it read one element past the line a few times per 10 minutes); and if the wet signal ever is NaN or
+// beyond +-WET_MAX the whole network starts again from silence (silence()), which a Mode flush could not do:
+// NaN times 0 is NaN.
 component BoVerb
 {
    const f32 PI = 3.141592653589793;
+   const f32 IN_MAX = 100.0;
+   const f32 WET_MAX = 10000.0;
    const i32 LINE_MAX = 175 * EC.samplerate / 1000 + 8;     // longest line 113 ms x 1.5 + modulation
    const i32 PRE_MAX = 360 * EC.samplerate / 1000 + 8;      // pre-delay 250 ms + reflections up to 105 ms
    const i32 AP_MAX = 15 * EC.samplerate / 1000 + 4;        // allpasses up to 13.2 ms
@@ -52,6 +60,7 @@ component BoVerb
    i32 cur_mode = -1;
    bool pending = false;
    bool snap = false;
+   bool started = false;
    i32 flush = 0;
    i32 pos = 0;
    i32 pre_pos = 0;
@@ -111,6 +120,57 @@ component BoVerb
 
 //@TABLES@
 
+   // A sample that is safe to put into the network: not-a-number becomes 0, anything beyond +-IN_MAX
+   // (infinity too) is held at +-IN_MAX. Written with comparisons only: a comparison with NaN is false.
+   f32 safe(f32 v)
+   {
+      f32 r = 0.0;
+      if (v >= -IN_MAX && v <= IN_MAX)
+         r = v;
+      else if (v > IN_MAX)
+         r = IN_MAX;
+      else if (v < -IN_MAX)
+         r = -IN_MAX;
+      return r;
+   }
+
+   // A knob value: held within lo .. hi; not-a-number becomes def.
+   f32 par(f32 v, f32 lo, f32 hi, f32 def)
+   {
+      f32 r = def;
+      if (v >= lo && v <= hi)
+         r = v;
+      else if (v > hi)
+         r = hi;
+      else if (v < lo)
+         r = lo;
+      return r;
+   }
+
+   // Everything that holds sound starts again from silence. filled = 0 makes every read of the lines, the
+   // pre-delay and the allpasses return 0 until its position has been written anew, so nothing that was in
+   // them (a NaN, a runaway value) can come back.
+   void silence()
+   {
+      filled = 0.0;
+      wet_env = 0.0;
+      s1a = <0.0, 0.0>;
+      s2a = <0.0, 0.0>;
+      s1b = <0.0, 0.0>;
+      s2b = <0.0, 0.0>;
+      xs = <0.0, 0.0>;
+      hp = <0.0, 0.0>;
+      er_lp = <0.0, 0.0>;
+      wet = <0.0, 0.0>;
+      wet_prev = <0.0, 0.0>;
+      for (i32 i = 0; i < 8; i++)
+      {
+         lps[i] = 0.0;
+         zs[i] = 0.0;
+         h[i] = 0.0;
+      }
+   }
+
    f32 lineRead(i32 i, f32 d)
    {
       if (d + 3.0 > filled)
@@ -120,6 +180,10 @@ component BoVerb
          rp += LINE_MAX.f32;
       i32 base = floor(rp).i32;
       f32 f = rp - floor(rp);
+      if (base >= LINE_MAX)       // rp + LINE_MAX rounded up to LINE_MAX itself: the line's start
+         base -= LINE_MAX;
+      if (base < 0)
+         base = 0;
       i32 im1 = base - 1;
       if (im1 < 0)
          im1 += LINE_MAX;
@@ -149,6 +213,10 @@ component BoVerb
          rp += PRE_MAX.f32;
       i32 base = floor(rp).i32;
       f32 f = rp - floor(rp);
+      if (base >= PRE_MAX)
+         base -= PRE_MAX;
+      if (base < 0)
+         base = 0;
       i32 i1 = base + 1;
       if (i1 >= PRE_MAX)
          i1 -= PRE_MAX;
@@ -206,6 +274,7 @@ component BoVerb
          {
             len[i] = target[i];
             phase[i] = modPhase(i) * 2.0 * PI;
+            lps[i] = 0.0;
          }
          snap = false;
       }
@@ -343,12 +412,17 @@ component BoVerb
 
    process
    {
-      p_decay = decay;
-      p_size = size;
-      p_predelay = predelay;
-      p_tone = tone;
-      p_diffusion = diffusion;
-      p_width = width;
+      if (!started)
+      {
+         silence();
+         started = true;
+      }
+      p_decay = par(decay, 0.05, 60.0, 1.5);
+      p_size = par(size, 0.0, 1.0, 0.5);
+      p_predelay = par(predelay, 0.0, 0.25, 0.02);
+      p_tone = par(tone, 0.0, 1.0, 0.5);
+      p_diffusion = par(diffusion, 0.0, 1.0, 0.7);
+      p_width = par(width, 0.0, 2.0, 1.0);
       p_mode = mode;
       if (ctl == 0)
          control();
@@ -356,11 +430,13 @@ component BoVerb
       if (ctl >= 16)
          ctl = 0;
 
-      f32<2> vdrive = <drive, drive>;
+      f32 drv = par(drive, 0.0, 4.0, 1.0);
+      f32<2> vdrive = <drv, drv>;
       f32<2> two = <2.0, 2.0>;
       for (i32 i = 0; i < 4; i++)
       {
-         f32<2> x = input[i] * vdrive;
+         f32<2> xin = <safe(input[i][0]), safe(input[i][1])>;
+         f32<2> x = xin * vdrive;
          f32<2> v3 = x - s2a;
          f32<2> v1 = <c1a, c1a> * s1a + <c2a, c2a> * v3;
          f32<2> v2 = s2a + <c2a, c2a> * s1a + <c3a, c3a> * v3;
@@ -375,6 +451,10 @@ component BoVerb
       }
 
       step();
+
+      // watchdog: a wet signal that is NaN or out of all proportion -> the network starts again from silence
+      if (!(wet[0] >= -WET_MAX && wet[0] <= WET_MAX && wet[1] >= -WET_MAX && wet[1] <= WET_MAX))
+         silence();
 
       // fully wet: mix with the dry signal in the Grid (Blend, Mix)
       for (i32 i = 0; i < 4; i++)

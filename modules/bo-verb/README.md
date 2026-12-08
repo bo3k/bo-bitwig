@@ -1,4 +1,4 @@
-# bo Reverb (beta)
+# bo Reverb
 
 ![bo Reverb](media/bo-reverb.png)
 
@@ -6,7 +6,9 @@ _Formerly **bo Verb**: the same module (same ID), renamed on 6 Dec 2026; saved p
 
 A stereo reverb for Bitwig's Grid (Poly Grid, FX Grid, Note Grid) with three characters, **Plate**, **Room** and **Hall**, and a waterfall display of an impulse through the reverb with the current settings. No latency. The output is fully wet: mix it with the dry signal in the Grid (Blend, Mix).
 
-**Beta, a prototype:** works in Bitwig 6.1.7 and 6.1.10. Two sizes, the same reverb:
+**Version 1.0** (2026-12-08, revision 20), safety: a delay-line read could land one element past its line a few times per 10 minutes (wrong sample into the loop, for the last line past the buffer); it now wraps. A NaN or infinite input sample no longer circulates for good: bad samples are replaced, and the network restarts from silence if the wet signal is ever NaN (a Mode change could not clear it).
+
+Made for and tested on Bitwig 6.1.10; also works in 6.1.7. Two sizes, the same reverb:
 
 - **bo Reverb**: compact, 4 × 2 Grid cells.
 - **bo Reverb_large**: 5 × 3 cells, a bigger display.

@@ -1,10 +1,12 @@
-# bo Convolution (beta)
+# bo Convolution
 
 ![bo Convolution: volume envelope](media/bo-convolution.png) ![bo Convolution: time range](media/bo-convolution-range.png)
 
 A convolution reverb for Bitwig's Grid (Poly Grid, FX Grid, Note Grid): a stripped-down version of Bitwig's **Convolution** device, running on the same engine. The output is fully wet: mix it with the dry signal in the Grid (Blend, Mix), and shape the tail with other modules (filters for brightness, a stereo module for width).
 
-**Beta:** works in Bitwig 6.1.7 and 6.1.10. Compact, 4 × 2 Grid cells. Download: [bo-Convolution.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Convolution.zip)
+**Version 1.0** (2026-12-08, revision 20), safety: the pre-delay line was read before it had been written: whatever was in memory went into the convolution after loading, and rang for the impulse's length. It is now read only where written. Bad input samples (NaN, infinite) are replaced, and what the convolution returns is checked before it reaches the Grid.
+
+Made for and tested on Bitwig 6.1.10; also works in 6.1.7. Compact, 4 × 2 Grid cells. Download: [bo-Convolution.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Convolution.zip)
 
 ## Controls
 

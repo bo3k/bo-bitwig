@@ -2,7 +2,7 @@
 
 https://github.com/user-attachments/assets/1be3e125-fb3e-419e-9922-86086e3542f7
 
-Built against Bitwig 6.1.4 (Windows x64), runs on 6.1.7 and 6.1.10. Needs **Framework: Panels** 0.3.0-dev.6 or later, which comes with Patchbay (it brings Framework: Settings and Framework: Actions and Menus with it). Its meters come from the devices **bo LUFS**, **bo Spectrum** and **bo Scope**.
+Made for and tested on Bitwig 6.1.10 (Windows x64); compiled against Bitwig 6.1.4's names, which Patchbay translates, so it also runs on 6.1.4 and 6.1.7. Needs **Framework: Panels** 0.3.0-dev.6 or later, which comes with Patchbay (it brings Framework: Settings and Framework: Actions and Menus with it). Its meters come from the devices **bo LUFS**, **bo Spectrum** and **bo Scope**.
 
 A panel with the master track's strip: a VU meter, fader, pan, peak and RMS meters with peak hold, and the master's inserts with their windows.
 
@@ -31,6 +31,13 @@ bo Master is a full-height **column of its own** between the main area and the *
 - **Devices** for the meters: bo LUFS, bo Spectrum and bo Scope (`bo-master-devices.zip` holds all three).
 
 ## Fixes and improvements
+
+**1.0.0** (2026-12-08)
+- The big meters and the header line up with Bitwig's own on the mixer's master strip (checked at 100 % and 125 % interface scale): the same height, the same dB scale (0, 6, 12 … 60, 72, 84, +6 dB at the top) and the same header height. The height is worked out as Bitwig's is (what the strip's other parts leave, which changes with the scale and the master's devices), fitted to the mixer with the panel under it at its usual height: resize or hide that panel and the two differ. They still give way when the fader section needs the room.
+- The meters' data streams stop when the panel is hidden or its window is rebuilt (before, they kept running unread, one more set per rebuild) and start again when it shows.
+- The once-a-second searches for bo LUFS, bo Spectrum and bo Scope walk a device's objects only every tenth time while the same device is still there.
+- More of the panel follows the theme: the meter gradient (Meter Normal, Meter Yellow, the accent, Meter Clipping; the code for this existed but was never called), the side signal's blue (Panel Blue), the solo button (Monitoring buttons color), the readout's value (Light Text). Fixed on purpose: the VU's Light and Vintage faces and the spectrogram's B/W and Magma gradients.
+- The debug log is off by default, and limited when on. Before, every installation wrote `%LOCALAPPDATA%\Bitwig Studio\master-bo.log` without end (about two lines every 10 s). To turn it on, make an empty file `master-bo.debug` in that folder (or set the environment variable `BO_MASTER_DEBUG=1`); it is noticed within 5 s, no restart. At 512 KB the log becomes `master-bo.log.1` and a new one starts, so it never takes more than 1 MB. An old `master-bo.log` can be deleted.
 
 **0.4.0** (2026-12-06)
 - **Mono / Stereo** icons in place of the PAN label: they switch Bitwig's Studio Monitoring **Mono** (listening only, (L + R) / 2). The companion shortcut **Toggle Mono (Studio Monitoring)** is in bo Master Toggle 0.2.0.

@@ -25,7 +25,7 @@ half4 main(float2 boFragIn) {
     float clip = kind > 1.5 && v >= 0. ? 1. : 0.;
     float3 txt = float3(.72, .72, .72);
     txt = hot > .5 ? float3(1., .529, .075) : txt;
-    txt = clip > .5 ? float3(1., .15, .12) : txt;
+    txt = clip > .5 ? float3(1., 0., 0.) : txt;
     boCol = mix(boCol, txt, cov);
     return half4(half3(boCol), 1.);
 }

@@ -51,7 +51,7 @@ half4 main(float2 fragCoord) {
     float yv = boY(v, top, h);
     float filled = inBar * step(yv, fragCoord.y) * step(-199., v);
     float over = step(fragCoord.y, boY(-1., top, h)) * (bi > 1.5 ? 1. : 0.);
-    col = mix(col, over > .5 ? float3(.95, .33, .30) : fillCol, filled * .85);
+    col = mix(col, over > .5 ? float3(1., 0., 0.) : fillCol, filled * .85);
 
     // max line
     float ym = boY(mx, top, h);
@@ -60,7 +60,7 @@ half4 main(float2 fragCoord) {
     // integrated across M and S
     float yi = boY(vI, top, h);
     float onI = inBar * step(bi, 1.5) * step(-199., vI) * (1. - step(1.2, abs(fragCoord.y - yi)));
-    col = mix(col, float3(.96, .58, .25), onI);
+    col = mix(col, float3(1., .529, .075), onI);
 
     // scale: ticks and numbers every 12 dB (shown without minus)
     float k12 = floor((fragCoord.y - top) / (12. * h / 60.) + .5);

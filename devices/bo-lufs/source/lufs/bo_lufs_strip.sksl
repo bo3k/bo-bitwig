@@ -21,11 +21,9 @@ half4 main(float2 boFragIn) {
     float boOutline = 1. - smoothstep(0., 1.2 * boU, abs(boD + .7 * boU));
     float boOutside = smoothstep(-.5, .5, boD);
     // the marks: right of the numbers (columns 6.3 .. 7.6), at rows 13 + dB (from the strip's top: 2 + dB)
-    float boMark = 0.;
-    for (int i = 0; i < 7; i++) {
-        float boY = (2. + 6. * float(i)) * 4. * boU + 1.;
-        boMark = max(boMark, (1. - step(boU * .9, abs(fragCoord.y - boY))) * step(6.3 * 4. * boU, fragCoord.x) * step(fragCoord.x, 7.6 * 4. * boU));
-    }
+    float boI = clamp(floor(((fragCoord.y - 1.) / (4. * boU) - 2.) / 6. + .5), 0., 6.);   // the nearest of the seven
+    float boY = (2. + 6. * boI) * 4. * boU + 1.;
+    float boMark = (1. - step(boU * .9, abs(fragCoord.y - boY))) * step(6.3 * 4. * boU, fragCoord.x) * step(fragCoord.x, 7.6 * 4. * boU);
     boCol = boMark > .5 ? float3(.62, .62, .62) : boCol;
     // no outline and no rounding: a plain dark strip, edge to edge (no light corners)
     return half4(half3(boCol), 1.);   // opaque: the corners outside the outline stay the strip's dark

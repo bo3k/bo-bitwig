@@ -46,7 +46,7 @@ half4 main(float2 fc0) {
         float ms = (k == 0) ? audioLow.x : audioLow.y;
         float dx = x0 + (ms + 20.) / 80. * (x1 - x0);
         float a = 1. - smoothstep(1., 2., abs(px - dx));
-        float3 c = (k == 0) ? float3(1., .55, .15) : float3(1., .8, .55);
+        float3 c = (k == 0) ? float3(1., .529, .075) : float3(1., .765, .537);
         if (show && py > 3. && py < H - 10.) col = mix(col, c, a);
     }
     // rounded corners (3 screen pixels), the panel's background outside them

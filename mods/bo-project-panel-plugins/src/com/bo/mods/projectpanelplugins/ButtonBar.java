@@ -12,9 +12,10 @@ import com.bitwig.graphics.Hpk; // a font
 import com.bitwig.graphics.SYo; // Bitwig's drawing surface
 
 /**
- * Under the list: Delete Selected and Delete All. Each deletes, as one undo step, the selected devices
- * (of the selected plug-ins, and the marked device lines) or all of them: of missing plug-ins in the
- * Missing list, of any plug-in in Show All.
+ * Under the list: Delete Selected, and in the Missing list also Delete All. Delete Selected deletes, as one
+ * undo step, the selected devices (of the selected plug-ins, and the marked device lines): of missing
+ * plug-ins in the Missing list, of any plug-in in Show All. Delete All deletes every device of a missing
+ * plug-in; Show All has no Delete All (one click would remove every plug-in from the project).
  */
 final class ButtonBar extends Painted {
     private static final long HEIGHT = 32;  // layout units
@@ -39,7 +40,7 @@ final class ButtonBar extends Painted {
     }
 
     private boolean shown() {
-        return true; // in both lists: Show All (any plug-in) and Missing
+        return true; // in both lists: Show All (Delete Selected only) and Missing (Delete Selected, Delete All)
     }
 
     /** The panel shows the Missing list: the buttons delete only devices of missing plug-ins. */
@@ -70,6 +71,7 @@ final class ButtonBar extends Painted {
         if (project == null) return false;
         boolean m = missingTab();
         int sel = Project.selectedDevices(project, m).size(), all = Project.allDevices(project, m).size();
+        if (!m) all = 0; // Show All: no Delete All
         return m != wasMissingTab || sel != selectedCount || all != missingCount;
     }
 
@@ -81,7 +83,7 @@ final class ButtonBar extends Painted {
         boolean m = missingTab();
         wasMissingTab = m;
         selectedCount = project == null ? 0 : Project.selectedDevices(project, m).size();
-        missingCount = project == null ? 0 : Project.allDevices(project, m).size();
+        missingCount = project == null || !m ? 0 : Project.allDevices(project, m).size();
         double w = Sxo(), h = yiX(), pad = px(PAD);
         btnH = px(BUTTON_H);
         btnY = (h - btnH) / 2;
@@ -91,7 +93,10 @@ final class ButtonBar extends Painted {
         allW = width(font, allLabel) + px(16);
         selX = pad;
         allX = selX + selW + pad;
-        if (allX + allW > w - pad) { // narrow: share the width
+        if (!m) { // Show All: Delete Selected only; nothing to click where Delete All would be
+            allW = 0;
+            if (selX + selW > w - pad) selW = Math.max(0, w - 2 * pad);
+        } else if (allX + allW > w - pad) { // narrow: share the width
             double each = Math.max(0, (w - 3 * pad) / 2);
             selW = each;
             allW = each;
@@ -103,7 +108,7 @@ final class ButtonBar extends Painted {
                     + " (" + Math.round(selW) + " wide), Delete All at " + Math.round(allX) + " (" + Math.round(allW) + " wide)");
         }
         button(g, font, text, ascent, selX, selW, selLabel, selectedCount > 0);
-        button(g, font, text, ascent, allX, allW, allLabel, missingCount > 0);
+        if (m) button(g, font, text, ascent, allX, allW, allLabel, missingCount > 0);
     }
 
     /** A button with Bitwig's face: a grey from light at the top to darker at the bottom. */
@@ -126,7 +131,7 @@ final class ButtonBar extends Painted {
         if (!shown()) return null;
         if (y < btnY || y >= btnY + btnH) return null;
         if (x >= selX && x < selX + selW) return new Act(() -> delete(false));
-        if (x >= allX && x < allX + allW) return new Act(() -> delete(true));
+        if (missingTab() && x >= allX && x < allX + allW) return new Act(() -> delete(true));
         return null;
     }
 
@@ -134,6 +139,7 @@ final class ButtonBar extends Painted {
         pHd project = panel.gfw();
         if (project == null) return;
         boolean m = missingTab();
+        if (all && !m) return; // Delete All exists only in the Missing list
         List<com.bitwig.ramona.core.OLR> devices = all ? Project.allDevices(project, m) : Project.selectedDevices(project, m);
         if (devices.isEmpty()) return;
         try {

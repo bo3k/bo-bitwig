@@ -15,6 +15,10 @@
 //   freq_in  : modulation jack, x Freq Mod (-1..1) x 120 semitones
 //   gain     : linear amplitude (the knob shows dB: domain DECIBEL, engine LINEAR, as Bitwig's gain knobs)
 // The mod jack reads the left lane (mono modulation), as the Grid's own modules do for parameters.
+//
+// Safety (revision 19 / 14): input samples go through safe() (NaN -> 0, held at +-100 = +40 dBFS), knob and
+// modulation values through par(), the filter state is cleared on the first call and whenever it has left
+// +-STATE_MAX (the output of that call is then silence). So one bad sample can't stay in the filter.
 component BoEq1
 {
    audio_inport f32<2>[4] input;
@@ -31,22 +35,61 @@ component BoEq1
    audio_outport f32<4> ui_rate;   // display: Grid rate (Hz)
 
    const f32 PI = 3.141592653589793;
+   const f32 IN_MAX = 100.0;
+   const f32 STATE_MAX = 1.0e9;
 
    f32<2> ic1;
    f32<2> ic2;
+   bool started = false;
 
    f32 clampf(f32 x, f32 lo, f32 hi)
    {
       return fmin(fmax(x, lo), hi);
    }
 
+   // A sample that is safe to put into the filters: not-a-number becomes 0, anything beyond +-IN_MAX
+   // (infinity too) is held at +-IN_MAX. Written with comparisons only: a comparison with NaN is false.
+   f32 safe(f32 v)
+   {
+      f32 r = 0.0;
+      if (v >= -IN_MAX && v <= IN_MAX)
+         r = v;
+      else if (v > IN_MAX)
+         r = IN_MAX;
+      else if (v < -IN_MAX)
+         r = -IN_MAX;
+      return r;
+   }
+
+   // A knob value: held within lo .. hi; not-a-number becomes def.
+   f32 par(f32 v, f32 lo, f32 hi, f32 def)
+   {
+      f32 r = def;
+      if (v >= lo && v <= hi)
+         r = v;
+      else if (v > hi)
+         r = hi;
+      else if (v < lo)
+         r = lo;
+      return r;
+   }
+
    process
    {
       f32 rate = 4.0 * EC.samplerate.f32;
-      f32 note = freq + 120.0 * (key[0][0] + freq_mod * freq_in[0][0]);
+      if (!started)
+      {
+         ic1 = <0.0, 0.0>;
+         ic2 = <0.0, 0.0>;
+         started = true;
+      }
+      // pitch offset from key tracking and the mod jack: +-10 = +-1200 semitones at most, NaN -> none
+      f32 offs = par(key[0][0] + par(freq_mod, -1.0, 1.0, 0.0) * freq_in[0][0], -10.0, 10.0, 0.0);
+      f32 note = par(freq, -200.0, 200.0, 83.2131) + 120.0 * offs;
       f32 fc = clampf(440.0 * pow(2.0, (note - 69.0) / 12.0), 5.0, 0.45 * rate);
-      f32 db = clampf(8.685889638 * log(fmax(gain, 1.0e-6)), -48.0, 48.0);
-      f32 qq = clampf(q, 0.025, 40.0);
+      f32 db = clampf(8.685889638 * log(par(gain, 1.0e-6, 1000.0, 1.0)), -48.0, 48.0);
+      f32 qq = par(q, 0.025, 40.0, 0.7071);
+      f32 drv = par(drive, 0.0, 16.0, 1.0);
       i32 t = type;                  // internal: 0 low shelf, 1 bell (peak), 2 high shelf, 3 tilt
       if (type == 1)
          t = 2;
@@ -96,17 +139,28 @@ component BoEq1
       f32<2> vm1 = <m1, m1>;
       f32<2> vm2 = <m2, m2>;
       f32<2> two = <2.0, 2.0>;
-      f32<2> vdrive = <drive, drive>;
+      f32<2> vdrive = <drv, drv>;
 
       for (i32 i = 0; i < 4; i++)
       {
-         f32<2> v0 = input[i] * vdrive;
+         f32<2> xin = <safe(input[i][0]), safe(input[i][1])>;
+         f32<2> v0 = xin * vdrive;
          f32<2> v3 = v0 - ic2;
          f32<2> v1 = va1 * ic1 + va2 * v3;
          f32<2> v2 = ic2 + va2 * ic1 + va3 * v3;
          ic1 = two * v1 - ic1;
          ic2 = two * v2 - ic2;
          output[i] = vm0 * v0 + vm1 * v1 + vm2 * v2;
+      }
+
+      // watchdog: a filter state that is NaN or out of all proportion -> start again from silence
+      if (!(ic1[0] >= -STATE_MAX && ic1[0] <= STATE_MAX && ic1[1] >= -STATE_MAX && ic1[1] <= STATE_MAX
+            && ic2[0] >= -STATE_MAX && ic2[0] <= STATE_MAX && ic2[1] >= -STATE_MAX && ic2[1] <= STATE_MAX))
+      {
+         ic1 = <0.0, 0.0>;
+         ic2 = <0.0, 0.0>;
+         for (i32 i = 0; i < 4; i++)
+            output[i] = <0.0, 0.0>;
       }
 
       ui = <fc, db, qq, t.f32>;

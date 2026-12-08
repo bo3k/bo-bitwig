@@ -22,7 +22,7 @@ half4 main(float2 boFragIn) {
     float boFill = step(boTop, fragCoord.y) * step(-199., boV);
     float3 boTrack = float3(.176, .176, .176);
     float3 boOrange = float3(1., .529, .075);
-    float3 boFillCol = (BO_TP > .5 && boV >= 0.) ? float3(.92, .22, .16) : boOrange;
+    float3 boFillCol = (BO_TP > .5 && boV >= 0.) ? float3(1., 0., 0.) : boOrange;
     float3 boCol = boFill > .5 ? boFillCol : boTrack;
     // Reference (S and I): orange line on the track, dark cut through the fill
     float boRefY = 1. + (boRes.y - 2.) * (1. - clamp((audioLow.w + 36.) / 36., 0., 1.));

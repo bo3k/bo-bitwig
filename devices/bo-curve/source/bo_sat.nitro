@@ -20,6 +20,16 @@
 // Curve family: y = H * s(x / H), s(u) = u / (1 + |u|^k)^(1/k), H = +12 dB, k = 2 .. 40.
 // Tilt: H(s) = A (s + w0/A) / (s + w0 A), A = 10^(T/40): unity at w0, lows 1/A, highs A.
 // Bilinear transform prewarped at w0; the post filter is H with A -> 1/A, i.e. exactly 1/H.
+//
+// Safety (1.2, revision 3):
+//   - the smoothed knob values start AT the knobs (snap), on insert, project load and reset. Before, they
+//     started at Drive 0 / Output 0 dB / Link off and glided for about 5 ms: a burst of up to full scale,
+//     tens of dB above the set level, with Link on or Output turned down.
+//   - input samples go through safe(): not-a-number becomes 0, anything beyond +-100 (+40 dBFS, infinity
+//     too) is held there. One bad sample used to stay in the filters for good.
+//   - knob values are clamped with comparisons only (a NaN falls to the low end or to a default, never to
+//     the maximum), the sample rate falls back to 48 kHz.
+//   - watchdog: if the output is NaN or beyond +-10000, it is silenced and every filter starts again.
 struct bo_sat
 {
     audio_inport<f32<2>> in;
@@ -55,11 +65,36 @@ struct bo_sat
     f32 post_l = 0.0;
     f32 post_r = 0.0;
     f32 peak_in = 0.0;
+    i32 snap = 1;                 // 1: the smoothed values jump to the knobs on the next sample
     f32 peak_out = 0.0;
 
+    // comparisons only: every comparison with NaN is false, so a NaN ends at lo (clampf) or def (clampd)
     f32 clampf(f32 x, f32 lo, f32 hi)
     {
-        return fmax(lo, fmin(hi, x));
+        f32 y = x;
+        if (!(y >= lo))
+            y = lo;
+        if (y > hi)
+            y = hi;
+        return y;
+    }
+
+    f32 clampd(f32 x, f32 lo, f32 hi, f32 def)
+    {
+        f32 y = def;
+        if (x >= lo && x <= hi)
+            y = x;
+        else if (x > hi)
+            y = hi;
+        else if (x < lo)
+            y = lo;
+        return y;
+    }
+
+    // an input sample: NaN -> 0, held at +-100
+    f32 safe(f32 v)
+    {
+        return clampd(v, -100.0, 100.0, 0.0);
     }
 
     f32 dbgain(f32 db)
@@ -152,23 +187,37 @@ struct bo_sat
         post_l = 0.0;
         post_r = 0.0;
         peak_in = 0.0;
+        snap = 1;
         peak_out = 0.0;
     }
 
     process
     {
         f32 rate = cast(EC.samplerate, f32);
+        if (!(rate >= 8000.0))
+            rate = 48000.0;
         f32 kc = fmin(1.0, 1.0 / (0.005 * rate));
         f32 t_drive = dbgain(clampf(drive, 0.0, 48.0));
         f32 t_out = dbgain(clampf(output, -24.0, 12.0));
         f32 t_mix = 0.01 * clampf(mix, 0.0, 100.0);
         f32 t_curve = 0.01 * clampf(curve, 0.0, 100.0);
-        f32 t_tilt = clampf(tone, -12.0, 12.0);
-        f32 t_asym = 0.01 * clampf(asym, -100.0, 100.0);
+        f32 t_tilt = clampd(tone, -12.0, 12.0, 0.0);
+        f32 t_asym = 0.01 * clampd(asym, -100.0, 100.0, 0.0);
         f32 t_link = 0.0;
         if (link)
             t_link = 1.0;
 
+        if (snap == 1)
+        {
+            s_drive = t_drive;
+            s_out = t_out;
+            s_mix = t_mix;
+            s_curve = t_curve;
+            s_tilt = t_tilt;
+            s_link = t_link;
+            s_asym = t_asym;
+            snap = 0;
+        }
         s_drive = s_drive + kc * (t_drive - s_drive);
         s_out = s_out + kc * (t_out - s_out);
         s_mix = s_mix + kc * (t_mix - s_mix);
@@ -196,8 +245,8 @@ struct bo_sat
         f32 e1 = (gi * t - 1.0) / dq;
 
         f32<2> x = in;
-        f32 dry_l = x[0];
-        f32 dry_r = x[1];
+        f32 dry_l = safe(x[0]);
+        f32 dry_r = safe(x[1]);
 
         // pre-emphasis (transposed direct form II)
         f32 em_l = b0 * dry_l + pre_l;
@@ -236,6 +285,21 @@ struct bo_sat
 
         f32 out_l = ((1.0 - s_mix) * dry_l + s_mix * wet_l) * s_out;
         f32 out_r = ((1.0 - s_mix) * dry_r + s_mix * wet_r) * s_out;
+        // watchdog: NaN or out of all proportion -> silence, and every filter starts again
+        if (!(fabs(out_l) <= 10000.0) || !(fabs(out_r) <= 10000.0))
+        {
+            out_l = 0.0;
+            out_r = 0.0;
+            dcx_l = 0.0;
+            dcx_r = 0.0;
+            dcy_l = 0.0;
+            dcy_r = 0.0;
+            pre_l = 0.0;
+            pre_r = 0.0;
+            post_l = 0.0;
+            post_r = 0.0;
+            snap = 1;   // watchdog
+        }
         out[0] = out_l;
         out[1] = out_r;
 

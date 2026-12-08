@@ -8,8 +8,10 @@ orange bar (-36 .. 0, Bitwig-meter look). Bitwig labels for the scale. Clicking 
 resets (Bitwig trigger buttons under the drawings, which are overlays and let clicks through).
 Inspector: the Reference knob.
 
-Sources: lufs/bo_lufs.nitro.in + lufs/tp_fill.inc (-> bo_lufs.nitro), lufs/bo_lufs_bar.sksl,
-lufs/bo_lufs_row.sksl + lufs/bo_lufs_digits.sksl.
+Sources: lufs/bo_lufs.nitro.in + lufs/tp_fill.inc (-> bo_lufs.nitro), lufs/bo_lufs_meters.sksl (the
+four bars, one drawing), lufs/bo_lufs_rows.sksl + lufs/bo_lufs_digits7.sksl (the four readouts, one
+drawing; seven-segment digits: the curved ones of lufs/bo_lufs_digits.sksl compiled too slowly), lufs/bo_lufs_strip.sksl. lufs/bo_lufs_bar.sksl and lufs/bo_lufs_row.sksl are one column each,
+as built until 2026-12-08: the merged drawings were checked against them pixel for pixel.
 Checks: nitrocheck.sh (Bitwig's own Nitro compiler, offline), lufs/test_bo_lufs.py,
 lufs/test_literal.py, lufs/sksl_preview (shader previews).
 """
@@ -41,14 +43,19 @@ def nitro_source() -> str:
     return src.replace("TP_FILL\n", (LUFS / "tp_fill.inc").read_text())
 
 
-def row_shader(value: str, kind: int) -> str:
-    s = (LUFS / "bo_lufs_row.sksl").read_text().replace("BO_DIGITS", (LUFS / "bo_lufs_digits.sksl").read_text())
-    return s.replace("BO_VALUE", value).replace("BO_KIND", f"{kind}.").replace("BO_RIGHT", ".86")
+def columns(s: str) -> str:
+    """The drawing's width, a column's pitch and width (grid units) for the two drawings that hold all four columns."""
+    cols = COL_STEP * (len(COLUMNS) - 1) + COL_W
+    return s.replace("BO_COLS", f"{cols}.").replace("BO_STEP", f"{COL_STEP}.").replace("BO_COL_W", f"{COL_W}.")
 
 
-def bar_shader(value: str, tp: bool, ref: bool) -> str:
-    s = (LUFS / "bo_lufs_bar.sksl").read_text()
-    return s.replace("BO_VALUE", value).replace("BO_TP", "1." if tp else "0.").replace("BO_REF", "1." if ref else "0.")
+def rows_shader() -> str:
+    s = (LUFS / "bo_lufs_rows.sksl").read_text().replace("BO_DIGITS", (LUFS / "bo_lufs_digits7.sksl").read_text())
+    return columns(s).replace("BO_RIGHT", ".86")
+
+
+def meters_shader() -> str:
+    return columns((LUFS / "bo_lufs_meters.sksl").read_text())
 
 
 def bo_lufs() -> Device:
@@ -65,18 +72,23 @@ def bo_lufs() -> Device:
         inspector_size=(40, 15),
         inspector_in_panels=True,
         prevent_sleep=True,
+        revision=2,           # 2: the measurement survives NaN/infinite samples and a sample-rate change; theme reds
     )
     # the meter strip behind the bars and their scale, as the Tool device's (drawn first, under the labels)
     dev.display((LUFS / "bo_lufs_strip.sksl").read_text(), rect=(0, BAR_Y - 2, 53, BAR_H + 4), inputs=INPUTS,
                 id="BO_LUFS_STRIP")
+    # all four readouts are one drawing and all four bars another (the columns' values are picked in the
+    # shader): each drawing's shader is compiled when the device is first shown, and eight of them took 2 s
+    assert BAR_W == COL_W
+    all_w = COL_STEP * (len(COLUMNS) - 1) + COL_W
+    dev.display(rows_shader(), rect=(COL_X, READ_Y, all_w, READ_H), inputs=INPUTS, id="BO_LUFS_READ", overlay=True)
+    dev.display(meters_shader(), rect=(COL_X, BAR_Y, all_w, BAR_H), inputs=INPUTS, id="BO_LUFS_BAR", overlay=True)
     click = []
     for i, (name, rval, kind, bval, tip) in enumerate(COLUMNS):
         x = COL_X + COL_STEP * i
         dev.labels.append((name, (x, 1, COL_W, 4), 6, 1, FONT_TITLE))
         r_read = (x, READ_Y, COL_W, READ_H)
         r_bar = (x + (COL_W - BAR_W) // 2, BAR_Y, BAR_W, BAR_H)
-        dev.display(row_shader(rval, kind), rect=r_read, inputs=INPUTS, id=f"BO_LUFS_READ_{name}", overlay=True)
-        dev.display(bar_shader(bval, name == "TP", name in ("S", "I")), rect=r_bar, inputs=INPUTS, id=f"BO_LUFS_BAR_{name}", overlay=True)
         click += [r_read, r_bar]
     for db in range(0, -37, -6):
         dev.labels.append((str(-db), (0, BAR_Y + (-db) * BAR_H // 36 - 2, 6, 4), 6, 1, 1))  # bold, no minus (as the Tool meter)

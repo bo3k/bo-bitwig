@@ -63,7 +63,7 @@ final class MasterBoWidget extends dve implements drv {
     private static final int EDGE = 1;           // the outline around the panel, in pixels
     private static final long COLOUR_BAR = 56;   // the master's colour bar at the bottom, in tenths: 5.6, as Bitwig's mixer (7 px at 125 %)
     private static final long BOTTOM_GAP = 4;    // between the content and the colour bar
-    private static final long HEADER = 51; // as tall as Bitwig's own master header in the mixer (64 px at 125 %)
+    private static final long HEADER = 46; // as tall as Bitwig's own master header in the mixer (46 px at 100 %, 57 px at 125 %; measured in 6.1.10)
     private static final long ROW = 184; // an insert row (and the latency row), in tenths: 18.4 (23 px at 125 %; Bitwig's mixer slots are 22)
     private static final long PAN_HEIGHT = 18;
     private static final long READOUT = 18;
@@ -75,8 +75,12 @@ final class MasterBoWidget extends dve implements drv {
     private static final long FADER_WIDTH = 46;
     private static final long FADER_LINE = 3;
     private static final long CLIP = 4;
-    private static final iok ACCENT = iok.cfM(255, 131, 18);     // Bitwig's orange, if the theme has no accent
-    private static final iok ACTIVATION = iok.cfM(255, 202, 0);  // Bitwig's activation yellow, if the theme has none
+    // Fallbacks: the default theme's values, used only if the theme lacks the colour.
+    private static final iok ACCENT = iok.cfM(255, 135, 19);     // "Accent (default)"
+    private static final iok ACTIVATION = iok.cfM(227, 213, 56); // "Activation Yellow"
+    private static final iok WHITE = iok.cfM(255, 255, 255);     // "Light Text"
+    private static final iok PANEL_BLUE = iok.cfM(92, 168, 238); // "Panel Blue": the side signal in M/S
+    private static final iok SOLO = iok.cfM(207, 197, 0);        // "Monitoring buttons color": the theme's closest to the mixer's solo yellow
     private static final long LEFT_MIN = 150;
     private static final long LEFT_MAX = 260;
     private static final long STRIP_MIN = 150;
@@ -88,10 +92,10 @@ final class MasterBoWidget extends dve implements drv {
     private static final long VU_TWO_FACES = 230;  // the width from which left and right get a face each
     private static final long WINDOW_BUTTON = 22;  // the window button's column at a row's right end
 
-    // Meter colours (fixed: the levels mean the same in every theme).
-    private static final iok GREEN = iok.cfM(76, 201, 106);
-    private static final iok YELLOW = iok.cfM(232, 203, 70);
-    private static final iok RED = iok.cfM(235, 64, 52);
+    // Meter colours: the theme's ("Meter Normal", "Meter Yellow", "Meter Clipping"); these are the default theme's values.
+    private static final iok GREEN = iok.cfM(140, 203, 42);
+    private static final iok YELLOW = iok.cfM(255, 222, 66);
+    private static final iok RED = iok.cfM(255, 0, 0);
     // The VU's colours: Bitwig's theme greys (resolved at each paint, so a theme change follows)
     private iok vuFace, vuBorder, vuInk, vuRed, vuSecond, vuHousing, vuHousingText;
 
@@ -470,7 +474,7 @@ final class MasterBoWidget extends dve implements drv {
 
     private void paintSonoPicture(SYo g, double x, double y, double w, double h) {
         if (sonoFailed) {
-            g.cfM(x + eLY(4), y + eLY(14), "Spectrogram unavailable", iok.cfM(200, 200, 200));
+            g.cfM(x + eLY(4), y + eLY(14), "Spectrogram unavailable", theme("Light Text", WHITE).cfM(0.8F));
             return;
         }
         int iw = (int) Math.round(w), ih = (int) Math.round(h);
@@ -1132,9 +1136,9 @@ final class MasterBoWidget extends dve implements drv {
         // Stereo: the signal in orange; M/S: the mid in orange, the side in blue in front. 1/3 Oct: bars;
         // Plot: a curve, filled under it. Peak hold: a light line over each bar / a thin curve.
         boolean ms = model.msMode && model.msAvailable();
-        iok blue = iok.cfM(70, 150, 255);
+        iok blue = theme("Panel Blue", PANEL_BLUE);
         iok holdInk = theme("Accent (default)", ACCENT).cfM(iok.cfM(255, 255, 255), 0.6F); // the accent, lightened
-        iok holdBlue = iok.cfM(170, 205, 255);
+        iok holdBlue = blue.cfM(iok.cfM(255, 255, 255), 0.6F);                               // and the blue
         if (model.thirdOctave) {
             paintSpectrumBars(g, ms ? model.bandsM : model.bands, gx, gy, gh, barW, orange);
             if (ms) paintSpectrumBars(g, model.bandsS, gx, gy, gh, barW, blue);
@@ -1204,14 +1208,17 @@ final class MasterBoWidget extends dve implements drv {
     private double bigX, bigY, bigW, bigH;           // the section (0 high when off)
     private double bigIconX, bigIconY, bigIconW, bigIconH; // its toggle in the header's right end
     private static final long BIG_ICON = 14;
-    private static final long BIG_MIN = 120, BIG_MAX = 320; // their own height: a share of the panel within these
+    private static final long BIG_MIN = 120;       // their own height is at least this: bigCap()
     private static final long BIG_SHORTEST = 60;            // the shortest they get when the fader section takes their room
     private static final long BIG_SCALE = 24;       // the labels' column
     private static final long BIG_METER_MAX = 30;   // a meter's widest
-    // its scale, as Bitwig's big meters: +6 dB at the top, linear in dB to -30, then closer steps to -60, -inf at the bottom
-    private static final double[] BIG_DB = {6, 0, -6, -12, -18, -24, -30, -36, -42, -48, -60};
-    private static final double[] BIG_POS = {1.0, 0.897, 0.776, 0.654, 0.532, 0.411, 0.289, 0.208, 0.162, 0.116, 0.062};
-    private static final double[] BIG_LABELS = {0, -6, -12, -18, -24, -30, -36, -42, -48, -60};
+    // its scale, Bitwig's big meters': +6 dB at the top, 6 dB steps getting closer from -18 down, -inf at the bottom
+    private static final double[] BIG_DB = {6, 0, -6, -12, -18, -24, -30, -36, -42, -48, -54, -60, -66, -72, -78, -84, -90};
+    // measured on Bitwig 6.1.10's big meters (the mixer's, 622 px high at 100 %): each mark's height as a share of the meter's
+    private static final double[] BIG_POS = {1.0, 0.878, 0.748, 0.619, 0.497, 0.391, 0.302, 0.230, 0.172, 0.129, 0.0965, 0.0723,
+                                             0.0531, 0.0402, 0.0305, 0.0225, 0.0177};
+    // the labels in the order they get room: Bitwig's (0 .. 60, 72, 84), then 66
+    private static final double[] BIG_LABELS = {0, -6, -12, -18, -24, -30, -36, -42, -48, -60, -54, -72, -84, -66};
 
     private static int readBigMode() {
         try {
@@ -1509,6 +1516,7 @@ final class MasterBoWidget extends dve implements drv {
         try {
             if (!shown()) {
                 stopFrames();
+                model.release(); // hidden: nobody reads the meters' streams; the next paint finds them again
                 return;
             }
             boolean repaint = model.refresh();
@@ -1750,7 +1758,7 @@ final class MasterBoWidget extends dve implements drv {
         rect(g, bx - 1, by - 1, w + 2, h + 2, theme("Grey 6", iok.cfM(90, 90, 90)));
         rect(g, bx, by, w, h, theme("Grey 2", iok.cfM(38, 38, 38)).cfM(0.94F));
         double vx = text(g, small, bx + pad, by + eLY(2) + lineH - eLY(3), line1, orange) + gap;
-        text(g, small, vx, by + eLY(2) + lineH - eLY(3), value1, iok.cfM(255, 255, 255)); // the value: white
+        text(g, small, vx, by + eLY(2) + lineH - eLY(3), value1, theme("Light Text", WHITE)); // the value: the theme's light text
         if (!line2.isEmpty()) text(g, small, bx + pad, by + eLY(2) + 2 * lineH - eLY(3), line2, text);
         g.cfM(font);
         readoutShown = true;
@@ -1779,6 +1787,10 @@ final class MasterBoWidget extends dve implements drv {
     @Override
     public void iy_() {
         stopFrames(); // disposed: the window closes or is rebuilt
+        try {
+            if (model != null) model.release(); // and its streams stop with it (the new window's model starts its own)
+        } catch (Throwable ignored) {
+        }
         super.iy_();
     }
 
@@ -1804,8 +1816,8 @@ final class MasterBoWidget extends dve implements drv {
             vuX = pad; vuW = left; vuH = vuCollapsed ? eLY(VU_BAR) : vuHeight(left, h);
             vuFaceH = vuH; double specBlock = spectrumBlock(vuW, h);
             if (specWithVu()) vuH += specBlock; // the spectrum goes with the VU, right under it
-            bigH = bigMode > 0 ? Math.max(eLY(BIG_MIN), Math.min(eLY(BIG_MAX), h * 0.3)) : 0; // no separator here: a share of the height
-            double under = stackVuAndBig(headerY + eLY(HEADER) + eLY(6));
+            bigH = bigMode > 0 ? bigCap(h) : 0; // no separator here
+            double under = stackVuAndBig(headerY + headerH() + eLY(6));
             panX = pad; panW = left; panY = bottom - eLY(PAN_HEIGHT) - eLY(14);
             lufsX = pad; lufsW = left; lufsH = model.lufsFound ? eLY(LUFS_H) : 0;
             boolean low = lufsLow && lufsH > 0;
@@ -1834,12 +1846,12 @@ final class MasterBoWidget extends dve implements drv {
             boolean low = lufsLow && lufsH > 0;
             // the separator (dragged, kept) splits the panel: above it the big meters, the VU, the inserts
             // and the latency under the last one; under it the fader section: the pan, the readouts, the
-            // fader and meters. The big meters keep their own height (a share of the panel) until the
+            // fader and meters. The big meters keep their own height (bigCap) until the
             // fader section needs their room: then they get shorter, down to BIG_SHORTEST, while the
             // inserts keep all their rows (pushed up); after that the inserts give up rows.
             double latencyRow = row();
             double panBlock = eLY(18) + eLY(PAN_HEIGHT) + eLY(12) + msRowH();
-            double top = headerY + eLY(HEADER) + eLY(6);
+            double top = headerY + headerH() + eLY(6);
             double under0 = vuLow ? (specTopAlone() ? top + specH : top - eLY(6)) : top + vuH; // under the VU (and the spectrum), without big meters
             double insertsY0 = (low ? under0 + eLY(8) : under0 + eLY(6) + lufsH + eLY(lufsH > 0 ? 8 : 2)) + macrosTopH(headerW);
             int allRows = Math.max(1, model.inserts.size());
@@ -1849,13 +1861,12 @@ final class MasterBoWidget extends dve implements drv {
             double oneRow = insertsY0 + row() + tail;                        // above the separator with one insert row
             double allOfThem = insertsY0 + allRows * (double) row() + tail;  // ... with every insert row
             double bigGap = bigMode > 0 ? eLY(6) : 0;
-            double bigDefault = bigMode > 0 ? Math.max(eLY(BIG_MIN), Math.min(eLY(BIG_MAX), h * 0.3)) : 0;
-            double bigShortest = bigMode > 0 ? Math.min(bigDefault, eLY(BIG_SHORTEST)) : 0;
+            double bigShortest = bigMode > 0 ? eLY(BIG_SHORTEST) : 0;
             double room = bottom - eLY(SEPARATOR) - oneRow - bigShortest - bigGap; // the most the fader section can have
             double wanted = faderHeight > 0 ? faderHeight * unit() : (h - top) * 0.62; // kept in layout units
             double section = Math.max(Math.min(eLY(FADER_MIN) + panBlock, Math.max(0, room)), Math.min(wanted, room));
             double aboveRoom = bottom - eLY(SEPARATOR) - section;               // all that is above the separator
-            bigH = bigMode > 0 ? Math.max(bigShortest, Math.min(bigDefault, aboveRoom - allOfThem - bigGap)) : 0;
+            bigH = bigMode > 0 ? Math.max(bigShortest, Math.min(bigCap(h), aboveRoom - allOfThem - bigGap)) : 0;
             double under = stackVuAndBig(top);
             lufsY = under + eLY(6); // moved under the separator below, when low
             insertsX = pad; insertsW = headerW; insertsY = low ? under + eLY(8) : lufsY + lufsH + eLY(lufsH > 0 ? 8 : 2);
@@ -1908,7 +1919,7 @@ final class MasterBoWidget extends dve implements drv {
 
     /** The big meters' toggle in the header's right end. */
     private void layoutBigIcon() {
-        bigIconW = eLY(BIG_ICON); bigIconH = eLY(HEADER);
+        bigIconW = eLY(BIG_ICON); bigIconH = headerH();
         bigIconX = headerX + headerW - bigIconW - eLY(4); bigIconY = headerY;
         macroIconX = bigIconX - bigIconW; // the remote controls' knob, left of it
         bigX = headerX; bigW = headerW;
@@ -1942,6 +1953,30 @@ final class MasterBoWidget extends dve implements drv {
     private double vuHeight(double width, double h) {
         double face = width >= eLY(VU_TWO_FACES) ? (width - eLY(6)) / 2 : width;
         return Math.max(0, Math.min(Math.min(face * 0.62, eLY(VU_MAX_HEIGHT)), h * 0.25));
+    }
+
+    // What Bitwig's mixer has over and under its big meters on the master strip, with the panel under the
+    // mixer at its usual height: a part that does not grow with the scale (pixels), a part that does
+    // (layout units), and a row per device (16 units and 2 px). Fitted to the master strip in five
+    // screenshots of one window (6.1.10), all within a pixel: meters 623 / 586 / 568 px high at 100 % with
+    // 5 / 7 / 8 devices, 402 / 380 px at 125 % with 7 / 8.
+    private static final double MIXER_PX = 38.5, MIXER_UNITS = 526, MIXER_ROW_UNITS = 16, MIXER_ROW_PX = 2;
+
+    /**
+     * The big meters' own height in pixels: the height Bitwig's own big meters have on the master strip
+     * of the mixer beside this panel, so the two line up. Bitwig's take what the strip's other parts
+     * leave, and those grow with the scale and with the master's devices. Never under BIG_MIN or over
+     * 0.6 of the panel.
+     */
+    private double bigCap(double h) {
+        double u = unit();
+        double mixers = h - MIXER_PX - u * MIXER_UNITS - model.inserts.size() * (MIXER_ROW_UNITS * u + MIXER_ROW_PX);
+        return Math.max(eLY(BIG_MIN), Math.min(mixers, h * 0.6));
+    }
+
+    /** The header's height in pixels (whole, rounded down as Bitwig's). */
+    private double headerH() {
+        return Math.floor(eLY(HEADER));
     }
 
     /** Pixels per layout unit (Bitwig's UI scale and the panel's). */
@@ -2005,6 +2040,7 @@ final class MasterBoWidget extends dve implements drv {
         Hpk font = kI_().cfM(MrC(), this); // the widget's font (as a label's)
         iok text = e3y().cfM(this);        // the theme's text colour
         double ascent = font.cfM().cfM();  // the font's ascent
+        meterAccent();                     // the meter gradient follows the theme's colours
         g.qoU();                           // save
         g.cfM(font);
         eeY background = jl_().BAa().cfM("Grey 1"); // the theme's dark grey
@@ -2071,13 +2107,13 @@ final class MasterBoWidget extends dve implements drv {
     }
 
     private void paintHeader(SYo g, Hpk font, iok text, double ascent) {
-        double h = eLY(HEADER);
+        double h = headerH();
         // the whole header in the master's colour; on a bright colour the name and the icon turn dark
         // grey, as Bitwig's mixer track headers do
         iok colour = model.colour;
         rect(g, headerX, headerY, headerW, h, colour);
         boolean bright = colour.MRY() > 0.6f; // MRY(): the colour's luminance (0 .. 1)
-        iok ink = bright ? iok.cfM(38, 38, 38) : text;
+        iok ink = bright ? theme("Grey 2", iok.cfM(38, 38, 38)) : text;
         String title = fit(font, model.name.toUpperCase(java.util.Locale.ROOT), headerW - eLY(16) - 2 * eLY(BIG_ICON) - eLY(4));
         g.cfM(headerX + eLY(10), headerY + (h + ascent) / 2 - 1, title, ink);
         // Show Big Meters (Bitwig's icon: a small scale and two bars) and the remote controls (a knob):
@@ -2105,7 +2141,7 @@ final class MasterBoWidget extends dve implements drv {
         double group = scaleW + 2 * mw + gap + right;
         double x0 = bigX + Math.max(0, (bigW - group) / 2) + scaleW;
         double x1 = x0 + mw + gap;
-        double top = bigY + eLY(2), bottom = bigY + bigH - eLY(2);
+        double top = Math.floor(bigY), bottom = Math.floor(bigY + bigH); // whole pixels, as the mixer's (6 units under the header)
         rect(g, x0, top, mw, bottom - top, well);
         rect(g, x1, top, mw, bottom - top, well);
         // labels (where they have room) and their marks right of the meters
@@ -2422,15 +2458,15 @@ final class MasterBoWidget extends dve implements drv {
 
     /** S (solo: yellow when on) and M (mute: orange when on); off, grey with a light letter. */
     /**
-     * The solo button on, as Bitwig's mixer draws it: its yellow darkening slightly to the bottom
-     * (214, 204, 0 to 198, 188, 0), a light line on top and a darker one at the bottom.
+     * The solo button on, as Bitwig's mixer draws it: its yellow (top, from the theme) darkening slightly to the
+     * bottom, a light line on top and a darker one at the bottom.
      */
     private void soloFace(SYo g, double x, double y, double w, double h, iok top) {
         double x0 = Math.round(x), y0 = Math.round(y), ww = Math.round(x + w) - x0, hh = Math.round(y + h) - y0;
         for (int i = 0; i < hh; i++) {
             double t = hh > 1 ? i / (hh - 1.0) : 0;
-            iok c = i == 0 ? iok.cfM(196, 191, 73) : i == hh - 1 ? iok.cfM(126, 121, 13)
-                    : iok.cfM((int) Math.round(214 - 16 * t), (int) Math.round(204 - 16 * t), 0);
+            iok c = i == 0 ? top.cfM(iok.cfM(255, 255, 255), 0.3F) : i == hh - 1 ? top.cfM(iok.cfM(0, 0, 0), 0.4F)
+                    : top.cfM(iok.cfM(0, 0, 0), (float) (0.08 * t));
             rect(g, x0, y0 + i, ww, 1, c);
         }
     }
@@ -2447,7 +2483,7 @@ final class MasterBoWidget extends dve implements drv {
         Hpk small = boldFont(font); // the letters bold, in the panel's size
         double sa = small.cfM().cfM();
         g.cfM(small);
-        iok yellow = iok.cfM(214, 204, 0); // the solo button's yellow in Bitwig's mixer (not the theme's Solo colour, which is paler)
+        iok yellow = theme("Monitoring buttons color", SOLO); // the theme's colour closest to the mixer's solo yellow (214, 204, 0)
         iok orange = theme("Accent (default)", ACCENT);
         for (int k = 0; k < 2; k++) {
             boolean on = k == 0 ? model.soloOn : model.muteOn;
@@ -2456,7 +2492,7 @@ final class MasterBoWidget extends dve implements drv {
             else rect(g, x, top, bw, bh, on ? orange : themeGrey("Grey 4", 61, "Grey 5", 73, 8 / 12.0)); // off: the FX slots' grey
             String letter = k == 0 ? "S" : "M";
             double lw = small.cfM(letter).IwV();
-            iok ink = on ? (k == 0 ? iok.cfM(0, 0, 0) : iok.cfM(20, 20, 20)) : text.cfM(0.85F);
+            iok ink = on ? theme("Dark Text", iok.cfM(0, 0, 0)) : text.cfM(0.85F);
             double lx = x + (bw - lw) / 2, ly = top + (bh + sa) / 2 - 1;
             text(g, small, lx, ly, letter, ink);
             text(g, small, lx + 0.6, ly, letter, ink); // drawn twice, a hair apart: bolder than the bold face alone
@@ -2546,7 +2582,7 @@ final class MasterBoWidget extends dve implements drv {
     }
 
     private void paintLowerBackground(SYo g) {
-        double top = bigH > 0 ? bigY + bigH + eLY(3) : headerY + eLY(HEADER) + eLY(3);
+        double top = bigH > 0 ? bigY + bigH + eLY(3) : headerY + headerH() + eLY(3);
         rect(g, 0, Math.round(top), Sxo(), yiX() - Math.round(top), themeGrey("Grey 1", 26, "Grey 2", 38, 9 / 12.0)); // 35 in the default theme
         double faderRight = faderX + eLY(FADER_WIDTH);
         if (!(stripGroupX >= panX - 1 && faderRight <= panX + panW + 1)) return; // the strip is not under the pan
@@ -2665,26 +2701,30 @@ final class MasterBoWidget extends dve implements drv {
         }
     }
 
-    // Bitwig's mixer meter gradient, by level: dark green at the bottom, green, lime at -24 dB,
-    // yellow at -9 dB, orange at -3 dB, red above 0 dB
+    // Bitwig's mixer meter gradient, by level, made from the theme's meter colours (meterAccent()): "Meter Normal"
+    // at -24 dB, darkening below it, "Meter Yellow" at -9 dB, the accent from -3 dB, "Meter Clipping" above 0 dB.
+    // The values here are the default theme's.
     private static final double[] GRAD_DB = {-90, -48, -24, -9, -3, 0, 0.01};
-    private static final int[][] GRAD_RGB = {{30, 110, 45}, {85, 165, 45}, {160, 205, 40}, {235, 215, 55},
-                                             {245, 140, 25}, {245, 120, 20}, {235, 56, 41}};
+    private static final int[][] GRAD_RGB = {{35, 51, 10}, {84, 122, 25}, {140, 203, 42}, {255, 222, 66},
+                                             {255, 135, 19}, {255, 135, 19}, {255, 0, 0}};
     private static final iok[] GRAD_CACHE = new iok[1001];
-    private static iok gradAccent; // the theme's accent the orange stops (-3 .. 0 dB) were made from
+    private static iok gradAccent, gradNormal, gradYellow, gradClip; // the theme colours the stops were made from
 
-    /** The theme's accent for the meters' orange stops; a change of theme empties the cache. */
+    /** The meter gradient's stops from the theme's colours; a change of theme empties the cache. */
     private void meterAccent() {
-        iok a = theme("Accent (default)", ACCENT);
-        if (a != gradAccent && (gradAccent == null || !a.equals(gradAccent))) {
-            gradAccent = a;
-            int c = (int) Math.round(a.FzB() * 255), d = (int) Math.round(a.IwV() * 255), e = (int) Math.round(a.UNj() * 255);
-            if (c >= 0 && c <= 255 && d >= 0 && d <= 255 && e >= 0 && e <= 255) {
-                GRAD_RGB[4] = new int[] {c, d, e};
-                GRAD_RGB[5] = new int[] {c, d, e};
-            }
-            java.util.Arrays.fill(GRAD_CACHE, null);
+        iok a = theme("Accent (default)", ACCENT), n = theme("Meter Normal", GREEN), y = theme("Meter Yellow", YELLOW), c = theme("Meter Clipping", RED);
+        if (a.equals(gradAccent) && n.equals(gradNormal) && y.equals(gradYellow) && c.equals(gradClip)) return;
+        gradAccent = a;
+        gradNormal = n;
+        gradYellow = y;
+        gradClip = c;
+        iok black = iok.cfM(0, 0, 0);
+        iok[] stops = {n.cfM(black, 0.75F), n.cfM(black, 0.4F), n, y, a, a, c}; // -90, -48, -24, -9, -3, 0, above 0 dB
+        for (int i = 0; i < stops.length; i++) {
+            int r = (int) Math.round(stops[i].FzB() * 255), g = (int) Math.round(stops[i].IwV() * 255), b = (int) Math.round(stops[i].UNj() * 255);
+            if (r >= 0 && r <= 255 && g >= 0 && g <= 255 && b >= 0 && b <= 255) GRAD_RGB[i] = new int[] {r, g, b};
         }
+        java.util.Arrays.fill(GRAD_CACHE, null);
     }
 
     /** The meter colour at a level (cached in 0.1 dB steps from -90 to +10); orange from -3 dB is the theme's accent. */
@@ -2929,7 +2969,7 @@ final class MasterBoWidget extends dve implements drv {
                 }
                 if (in(x, y, macrosX, macrosY, macrosW, macrosH)) return null;
             }
-            if (in(x, y, headerX, headerY, headerW, eLY(HEADER))) return new Act(model::selectMaster);
+            if (in(x, y, headerX, headerY, headerW, headerH())) return new Act(model::selectMaster);
             if (bigH > 0 && in(x, y, bigX, bigY, bigW, bigH)) return new Act(model::resetPeaks); // the big meters: reset the peaks
             // "+" in the row under the inserts: the pop-up browser, to insert a device at the end of the chain
             if (latencyY >= insertsY && in(x, y, insertsX, latencyY, eLY(22), row())) return new Act(this::openInsertBrowser);

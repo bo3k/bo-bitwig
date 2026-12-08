@@ -1,4 +1,4 @@
-# bo Compressor (beta)
+# bo Compressor
 
 ![bo Compressor](media/bo-compressor.png)
 
@@ -6,7 +6,9 @@ _Formerly **bo Comp**: the same module (same ID), renamed on 6 Dec 2026; saved p
 
 A VCA bus compressor for Bitwig's Grid (Poly Grid, FX Grid, Note Grid), in the manner of the SSL bus compressor. Feed-forward, stereo-linked, no latency. A square transfer curve with a dot for the current level, and a gain-reduction meter.
 
-**Beta:** works in Bitwig 6.1.7 and 6.1.10. Two sizes, the same compressor:
+**Version 1.0** (2026-12-08, revision 14), safety: a NaN at the input or the sidechain left the detector dead (no more compression, with nothing to show it) and an infinite sample left the output muted, both for good. Bad samples are now replaced (anything beyond +40 dBFS is held there) and the detector restarts if it is ever out of range.
+
+Made for and tested on Bitwig 6.1.10; also works in 6.1.7. Two sizes, the same compressor:
 
 - **bo Compressor**: compact, 4 × 2 Grid cells, small knobs.
 - **bo Compressor_large**: 6 × 3 cells, large knobs, a bigger graph.

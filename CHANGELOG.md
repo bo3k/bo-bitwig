@@ -2,6 +2,28 @@
 
 Each release on the [Releases](https://github.com/bo3k/bo-bitwig/releases) page is named after its date. Details for each item are on its own page.
 
+## 2026-12-08
+
+Full release after safety, security, stability, consistency, functional and cosmetic improvements and fixes. Everything is version 1.0 now; bo Curve and bo Spectrum, which were past 1.0, are 1.5. Made for and tested on Bitwig 6.1.10 (also runs on 6.1.4 and 6.1.7; the Grid modules on 6.1.7 and later).
+
+**Safety (devices and Grid modules).** Delete each device or module and insert it again to get the new code.
+- **bo Curve 1.5** (revision 3): no burst when the device starts (it could play at up to full scale for 5 ms after inserting it, loading a project or an engine restart).
+- **bo Reverb 1.0** (revision 20): delay-line reads wrap instead of reading one element past the line.
+- **bo Convolution 1.0** (revision 20): the pre-delay line is only read where it has been written (it played memory contents into the convolution after loading).
+- **bo Artificial 1.0** (revision 3): the doubles only play what was recorded since the start or a reset; a little less CPU.
+- **All of them**, with **bo EQ1 1.0** (revision 19, large 14), **bo Compressor 1.0** (revision 14), **bo LUFS 1.0** (revision 2), **bo Spectrum 1.5** (revision 3), **bo Scope 1.0** (revision 4) and **bo Safety 1.0** (revision 2): a NaN or infinite sample or knob value can no longer stay in the device and silence, blast or freeze it; the audio devices restart from silence if their output is ever NaN, the meters go on measuring.
+
+**Mods**
+- **bo ProjectPanelPlugins 1.0.0**: Delete All only in the Missing list. In Show All one click removed every plug-in device from the project.
+- **bo Master 1.0.0**: the big meters and the header line up with Bitwig's own on the mixer's master strip (height, dB scale, header); the meters' data streams stop when the panel is hidden or rebuilt; more of the panel follows the theme (meter gradient, side signal, solo button, readout); the debug log is off by default and limited to 1 MB when on.
+- **bo Master Toggle 1.0.0, Save Incrementally 1.0.0, Insert Device via Shortcut 1.0.0**: version 1.0, the mods themselves unchanged.
+
+**Faster first display**
+- **bo Spectrum, bo LUFS, bo Scope**: they appear much faster the first time they are shown (the first switch to the master took seconds). Their drawings' shaders were slow to compile; they are far smaller now. bo LUFS has three drawings instead of nine and seven-segment digits in its readouts; the others look the same.
+
+**Colours**
+- The drawings' accent, meter and clip colours are the default theme's own values in bo LUFS, bo Spectrum, bo Scope, bo Safety, bo Artificial and bo Curve's curve. A drawing can't read the theme, so these do not follow a changed theme; the greys do, as before.
+
 ## 2026-12-07
 
 **Renamed**

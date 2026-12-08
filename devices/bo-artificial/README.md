@@ -1,4 +1,4 @@
-# bo Artificial (beta)
+# bo Artificial
 
 ![bo Artificial](media/bo-artificial.png)
 
@@ -24,7 +24,8 @@ Click the logo to switch between the two layouts: **Vari** (a large Varispeed in
 
 ## Notes
 
-- Beta: works in Bitwig 6.1.4, 6.1.7 and 6.1.10.
+- Made for and tested on Bitwig 6.1.10; also works in 6.1.4 and 6.1.7.
+- Version 1.0 (8 Dec 2026, revision 3): safety. A NaN or infinite input sample no longer stays in the device for good (before: in the tape compression, the bass filter and, among the first samples, the random seed). The doubles only play what was recorded since the start or the last reset: nothing from memory, no old sound after an engine restart. Knob values are NaN-proof, and a watchdog silences and restarts the device if its output ever is NaN. A little less CPU. The orange in the displays is the theme's accent and Knob Value Color (their default values). Delete the device and insert it again.
 - Revision 2 (7 Dec 2026): the displays and the large Varispeed knob follow Bitwig's interface scale. Before, they were drawn for 125 % only and were misplaced at 100 % and other scales. Delete the device and insert it again to get the new drawings. Presets keep the drawings of the device they were saved from, and loading one brings them back: to update a preset saved with revision 1, set its values on a freshly inserted device and save it under the same name.
 - A plain version with no latency is planned.
 

@@ -23,7 +23,7 @@ half4 main(float2 fc0) {
     float ring = smoothstep(R - 3.4 - aa, R - 3.4, r) * (1. - smoothstep(R - aa, R, r));
     float inSweep = step(abs(a), 2.35619449);
     float3 track = float3(.42);
-    float3 orange = float3(1., .474, .055);
+    float3 orange = float3(1., .49, .059);
     float onArc = step(a, av);
     col = mix(col, mix(track, orange, onArc), ring * inSweep);
     // the disc: a soft dark rim, then light grey from top to bottom

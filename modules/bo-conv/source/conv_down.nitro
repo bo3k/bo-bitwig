@@ -1,6 +1,10 @@
 // bo Conv: the Grid's signal (4 stereo frames per call, 4 x the project rate) down to one stereo frame per call
 // for the convolution engine, which expects plain stereo at the project rate, and the Wet Gain (linear, smoothed). 4th-order Butterworth low-pass at
 // 0.42 x the project rate, then every 4th frame, then the pre-delay.
+// Safety (revision 20): Bitwig does not zero large arrays, so the pre-delay line is only read where it has been
+// written (filled); input samples go through safe() (NaN -> 0, held at +-100), the knobs through par(); the
+// low-pass state is set on the first call; and if the output ever is NaN or out of range, everything starts
+// again from silence.
 component BoConvDown
 {
    const f32 PI = 3.141592653589793;
@@ -10,10 +14,13 @@ component BoConvDown
    audio_inport f32 wetgain = 0.1;   // Volume: linear, 0 .. 1 (-inf .. 0 dB), -20 dB default
    audio_outport f32 gain;           // the engine's required mono "gain" input (Wet Gain, linear)
 
+   const f32 IN_MAX = 100.0;
+   const f32 OUT_MAX = 10000.0;
    const i32 PRE_MAX = 500 * EC.samplerate / 1000 + 4;
    f32<>[PRE_MAX] lineL;           // heap buffers: each element a 1-wide vector, read and written as [0]
    f32<>[PRE_MAX] lineR;
    i32 wpos = 0;
+   f32 filled = 0.0;                 // samples written to the line since the start (up to PRE_MAX)
    f32 dly = 0.0;                    // smoothed pre-delay in samples
    f32 wg = 0.1;                     // smoothed wet gain, linear
 
@@ -30,10 +37,44 @@ component BoConvDown
    f32<2> s2b;
    f32<2> xs;
 
+   // A sample that is safe to put into the filters: not-a-number becomes 0, anything beyond +-IN_MAX
+   // (infinity too) is held at +-IN_MAX. Written with comparisons only: a comparison with NaN is false.
+   f32 safe(f32 v)
+   {
+      f32 r = 0.0;
+      if (v >= -IN_MAX && v <= IN_MAX)
+         r = v;
+      else if (v > IN_MAX)
+         r = IN_MAX;
+      else if (v < -IN_MAX)
+         r = -IN_MAX;
+      return r;
+   }
+
+   // A knob value: held within lo .. hi; not-a-number becomes def.
+   f32 par(f32 v, f32 lo, f32 hi, f32 def)
+   {
+      f32 r = def;
+      if (v >= lo && v <= hi)
+         r = v;
+      else if (v > hi)
+         r = hi;
+      else if (v < lo)
+         r = lo;
+      return r;
+   }
+
    process
    {
       if (!ready)
       {
+         s1a = <0.0, 0.0>;
+         s2a = <0.0, 0.0>;
+         s1b = <0.0, 0.0>;
+         s2b = <0.0, 0.0>;
+         xs = <0.0, 0.0>;
+         filled = 0.0;
+         wpos = 0;
          f32 w = PI * 0.42 / 4.0;
          f32 g = sin(w) / cos(w);
          c1a = 1.0 / (1.0 + g * (g + 1.0 / 0.5411961));
@@ -47,7 +88,7 @@ component BoConvDown
       f32<2> two = <2.0, 2.0>;
       for (i32 i = 0; i < 4; i++)
       {
-         f32<2> x = input[i];
+         f32<2> x = <safe(input[i][0]), safe(input[i][1])>;
          f32<2> v3 = x - s2a;
          f32<2> v1 = <c1a, c1a> * s1a + <c2a, c2a> * v3;
          f32<2> v2 = s2a + <c2a, c2a> * s1a + <c3a, c3a> * v3;
@@ -62,10 +103,14 @@ component BoConvDown
       }
       // pre-delay at the project rate: smoothed, linearly interpolated
       f32 fs = EC.samplerate.f32;
-      f32 target = fmax(0.0, fmin(0.5, predelay)) * fs;
+      f32 target = par(predelay, 0.0, 0.5, 0.0) * fs;
       dly = dly + (target - dly) * 0.001;
+      if (!(dly >= 0.0 && dly <= 0.5 * fs))
+         dly = target;
       lineL[wpos][0] = xs[0];
       lineR[wpos][0] = xs[1];
+      if (filled < PRE_MAX.f32)
+         filled += 1.0;
       f32 rp = wpos.f32 - dly;
       if (rp < 0.0)
          rp += PRE_MAX.f32;
@@ -76,14 +121,43 @@ component BoConvDown
       i32 i1 = i0 + 1;
       if (i1 >= PRE_MAX)
          i1 -= PRE_MAX;
-      f32 yl = lineL[i0][0] + (lineL[i1][0] - lineL[i0][0]) * fr;
-      f32 yr = lineR[i0][0] + (lineR[i1][0] - lineR[i0][0]) * fr;
+      if (i0 < 0)
+         i0 = 0;
+      // only what has been written: the sample dly back and, between two samples, the one after it.
+      // Exactly on a sample (fr = 0, as with Pre-Delay 0) the second one is not touched: at Pre-Delay 0
+      // it would be the oldest cell of the line, unwritten for the first half second.
+      f32 yl = 0.0;
+      f32 yr = 0.0;
+      if (dly + 2.0 <= filled || (fr <= 0.0 && dly + 1.0 <= filled))
+      {
+         yl = lineL[i0][0];
+         yr = lineR[i0][0];
+         if (fr > 0.0)
+         {
+            yl += (lineL[i1][0] - lineL[i0][0]) * fr;
+            yr += (lineR[i1][0] - lineR[i0][0]) * fr;
+         }
+      }
+      // watchdog: NaN or out of all proportion -> silence, and the low-pass and the line start again
+      if (!(yl >= -OUT_MAX && yl <= OUT_MAX && yr >= -OUT_MAX && yr <= OUT_MAX))
+      {
+         yl = 0.0;
+         yr = 0.0;
+         filled = 0.0;
+         s1a = <0.0, 0.0>;
+         s2a = <0.0, 0.0>;
+         s1b = <0.0, 0.0>;
+         s2b = <0.0, 0.0>;
+         xs = <0.0, 0.0>;
+      }
       output = <yl, yr>;
       wpos += 1;
       if (wpos >= PRE_MAX)
          wpos = 0;
-      f32 gt = fmax(0.0, fmin(1.0, wetgain));
+      f32 gt = par(wetgain, 0.0, 1.0, 0.0);
       wg = wg + (gt - wg) * 0.002;
+      if (!(wg >= 0.0 && wg <= 1.0))
+         wg = gt;
       gain = wg;
    }
 }

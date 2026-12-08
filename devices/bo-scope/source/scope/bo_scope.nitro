@@ -43,6 +43,7 @@ struct bo_scope
     f32 avg = 0.0;
     i32 count = 0;
     bool inited = false;
+    f32 d_rate = 0.0;             // the sample rate the filters were designed for
 
     f64[22] bb0;      // band-pass (RBJ, 0 dB peak): b0, b2 = -b0, a1, a2 (as bo Spectrum's bank)
     f64[22] ba1;
@@ -86,10 +87,12 @@ struct bo_scope
         an_m[1] = (x[0] + x[1]) * 0.5;
         an_s[0] = (x[0] - x[1]) * 0.5;
         an_s[1] = (x[0] - x[1]) * 0.5;
-        if (!inited)
+        // a fresh instance, or a new sample rate: design the filters for it
+        if (!inited || cast(EC.samplerate, f32) != d_rate)
         {
             inited = true;
             f32 rate = cast(EC.samplerate, f32);
+            d_rate = rate;
             rel = exp(-3.0 * 64.0 / rate);   // per 64 samples: 5 % after 1 s
             avg = 1.0 - exp(-1.0 / (0.3 * rate));
             design();
@@ -105,7 +108,7 @@ struct bo_scope
         {
           if (mode == 1)
           {
-            tree(x[0], x[1]);
+            tree(fin(x[0]), fin(x[1]));
             ui_a[0] = packed[0];
             ui_a[1] = packed[1];
             ui_a[2] = packed[2];
@@ -121,7 +124,7 @@ struct bo_scope
           }
           else
           {
-            analyse(x[0], x[1]);
+            analyse(fin(x[0]), fin(x[1]));
             ui_a[0] = sec[0];
             ui_a[1] = sec[1];
             ui_a[2] = sec[2];
@@ -192,6 +195,20 @@ struct bo_scope
                 corr = lr / sqrt(p);
         }
         return done;
+    }
+
+    // a sample for the measurement only (the audio output is the input, untouched): not-a-number counts
+    // as 0, anything beyond +-1e6 (infinity too) as +-1e6, so one bad sample can't stay in the filters
+    f32 fin(f32 v)
+    {
+        f32 y = 0.0;
+        if (v >= -1000000.0 && v <= 1000000.0)
+            y = v;
+        else if (v > 1000000.0)
+            y = 1000000.0;
+        else if (v < -1000000.0)
+            y = -1000000.0;
+        return y;
     }
 
     void design()

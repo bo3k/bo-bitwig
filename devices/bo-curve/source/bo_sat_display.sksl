@@ -83,7 +83,7 @@ half4 main(float2 fragCoord) {
     float boH = 1. / boSx;
     float slope = (boTransfer(boX + boH, st, comp) - boTransfer(boX - boH, st, comp)) / (2. * boH) * boSy / boSx;
     float fillMask = step(min(0., boY), boYPix) * step(boYPix, max(0., boY));
-    col = mix(col, float3(.93, .55, .24), boIn * .10 * fillMask);
+    col = mix(col, float3(1., .529, .075), boIn * .10 * fillMask);
 
     // input level guides at +-peak
     float pk = clamp(audioMedium.x, 0., 1.25);
@@ -93,7 +93,7 @@ half4 main(float2 fragCoord) {
 
     // the curve
     float dCurve = abs(boYPix - boY) * boSy / length(float2(1., slope));
-    col = mix(col, float3(.93, .55, .24), boIn * boLine(dCurve, 1.2));
+    col = mix(col, float3(1., .529, .075), boIn * boLine(dCurve, 1.2));
 
     // dot on the curve at the input peak
     float2 dotPx = float2(pk * boSx, -boTransfer(pk, st, comp) * boSy);

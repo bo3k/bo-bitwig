@@ -38,6 +38,7 @@ def bo_safety_limiter() -> Device:
         tags="limiter safety protection mute speaker headphone",
         panel_size=(38, 53),
         prevent_sleep=True,   # keep checking (and feeding the meter) when silent
+        revision=2,           # 2: the meter's colours are the theme's (default values); hold counters capped
     )
     dev.param("limit", "Limit dB", -18, 10, 0, unit_text="dB", knob=(5, 8))
     dev.toggle("tp_margin", "TP Margin", default=True, button=(2, 26, 18, 5),

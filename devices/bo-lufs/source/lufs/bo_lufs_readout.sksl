@@ -54,8 +54,8 @@ half4 main(float2 fragCoord) {
         val = boChar(fragCoord, float2(xv0 + kv * adv, y0), charH, boValueChar(v, kv, signed0));
     }
     float3 vcol = float3(.88, .89, .90);
-    vcol = boIs(row, 2.) > .5 ? float3(.96, .58, .25) : vcol;
-    vcol = (row > 3.5 && v > -1.) ? float3(.95, .33, .30) : vcol;
+    vcol = boIs(row, 2.) > .5 ? float3(1., .529, .075) : vcol;
+    vcol = (row > 3.5 && v > -1.) ? float3(1., 0., 0.) : vcol;
     vcol = noData > .5 ? float3(.40, .42, .45) : vcol;
     col = mix(col, vcol, val);
 

@@ -23,9 +23,10 @@ GX, GY, BAND_W, GH = 1, 1, 2.5, 34       # the graph: 2.5 grid units (10 px) per
 GROUPS = [(0, 8), (8, 8), (16, 8), (24, 7)]   # first band, bands: one drawing each (whole grid units wide)
 
 
-def bars_shader(first, count, span):
+def bars_shader(last_span):
+    """The same text for all four parts (one shader program): a part reads which it is from its state slot."""
     s = (HERE / "spectrum" / "bo_spectrum_bars.sksl").read_text()
-    return s.replace("BO_FIRST", f"{first}.").replace("BO_COUNT", f"{count}.").replace("BO_SPAN", f"{span:g}")
+    return s.replace("BO_LAST_SPAN", f"{last_span:g}" if "." in f"{last_span:g}" else f"{last_span:g}.")
 
 
 def grid_shader(span):
@@ -47,7 +48,7 @@ def bo_spectrum() -> Device:
         tags="spectrum analyser analyzer fft meter master third octave",
         panel_size=(GX + graph_w + 8, 53),
         prevent_sleep=True,
-        revision=2,     # 1.1 (29 Nov 2026): the EQ-style frequency grid, no dark lines at the drawings' seams
+        revision=3,     # 3: NaN-proof measurement, redesign on a sample-rate change, side in the theme's Panel Blue; 2 = 1.1 (29 Nov 2026): the EQ-style frequency grid
         fft_order=13,   # HUGE: 8192-point FFT at 48 kHz (5.9 Hz bins), so the low third-octave bands get their own bins
     )
     dev.spectra.append(("ana", None, 4.5))     # the stereo signal, for Master Bo
@@ -56,11 +57,16 @@ def bo_spectrum() -> Device:
     # the face and grid: one drawing under the whole graph (drawn first), so its translucent greys are drawn once
     # fed like the others (its shader ignores it): a drawing with no input at all is untested in Bitwig
     dev.display(grid_shader(graph_w / BAND_W), rect=(GX, GY, graph_w, GH), inputs=["sp0"], id="BO_SPECTRUM_GRID")
+    rects = []
     for g, (first, count) in enumerate(GROUPS):
-        ins = [f"sp{3 * g}", f"sp{3 * g + 1}", f"sp{3 * g + 2}"]
         x0, x1 = round(GX + first * BAND_W), round(GX + (first + count) * BAND_W + (0.5 if g == 3 else 0))
-        dev.display(bars_shader(first, count, (x1 - x0) / BAND_W), rect=(x0, GY, x1 - x0, GH), inputs=ins,
-                    id=f"BO_SPECTRUM_BARS_{g}")
+        rects.append((x0, x1))
+        assert g == 3 or (first, count, (x1 - x0) / BAND_W) == (8 * g, 8, 8), "the shader takes 8 bands, 8 wide, per part"
+    assert GROUPS[3] == (24, 7), "the shader takes the last part as 7 bands from band 24"
+    shader = bars_shader((rects[3][1] - rects[3][0]) / BAND_W)
+    for g, (x0, x1) in enumerate(rects):
+        ins = [f"sp{3 * g}", f"sp{3 * g + 1}", f"sp{3 * g + 2}"]
+        dev.display(shader, rect=(x0, GY, x1 - x0, GH), inputs=ins, id=f"BO_SPECTRUM_BARS_{g}")
     # the dB scale at the right, every 12 dB (as Master Bo's)
     for db in range(0, -73, -12):
         y = GY + GH * (-db) / 72

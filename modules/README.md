@@ -4,7 +4,7 @@
 
 Modules for Bitwig's Grid (Poly Grid, FX Grid, Note Grid). Put the `.bwmodule` files in the folder of your bo devices (Patchbay: **Tools > Device Folders**) and restart Bitwig; they show in the Grid's module browser. Each module comes compact (2 Grid cells high), most also as `_large`. bo Reverb and bo Compressor were called bo Verb and bo Comp (same modules: saved projects keep working).
 
-All four are beta and work in Bitwig 6.1.7 and 6.1.10.
+All four are version 1.0, made for and tested on Bitwig 6.1.10; they also work in 6.1.7.
 
 | | Module | Category | What it does | Download |
 |---|---|---|---|---|

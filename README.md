@@ -1,13 +1,13 @@
 # bo-bitwig
 
-Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the Patchbay mod loader (BML) on **Bitwig 6.1.4, 6.1.7 and 6.1.10**.
+Mods, devices and Grid modules for Bitwig Studio on Windows. Made for and tested on **Bitwig 6.1.10** with the Patchbay mod loader (BML); they also run on 6.1.4 and 6.1.7. Everything is a full release: version 1.0 (bo Curve and bo Spectrum 1.5).
 
 **Downloads:** [Mods](#mods) · [Devices](#devices) · [Grid modules](#grid-modules) · [Install](#install) · [All releases](https://github.com/bo3k/bo-bitwig/releases) · [Changelog](CHANGELOG.md)
 
 <table>
   <tr>
     <td valign="top">
-      <img src="mods/bo-master/media/bo-master-crop.png" alt="bo Master 0.4.0" height="545"><br>
+      <img src="mods/bo-master/media/bo-master-crop.png" alt="bo Master" height="545"><br>
       <img src="mods/bo-project-panel-plugins/media/plug-ins.png" alt="bo ProjectPanelPlugins" height="420"> <img src="mods/save-incrementally/media/file-menu.png" alt="Save Incrementally in the File menu" width="195" align="top">
     </td>
     <td valign="top">
@@ -23,11 +23,11 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
 
 | Mod | What it does | Download |
 |---|---|---|
-| [bo Master](mods/bo-master) 0.4.0 | The master track's strip, always visible beside Bitwig's browser: VU, loudness, spectrum, spectrogram, goniometer or Stereo Tree, fader, pan, Mono / Stereo and the master's plug-ins. Needs Framework: Panels 0.3.0-dev.6 (comes with Patchbay) and the devices bo LUFS, bo Spectrum and bo Scope | [bo-master.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master.zip) |
-| [bo Master Toggle](mods/master-bo-toggle) 0.2.0 | Part of bo Master: shortcuts that show or hide bo Master and switch Mono | [master-bo-toggle.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/master-bo-toggle.zip) |
-| [Save Incrementally](mods/save-incrementally) | File menu: saves the project as its next numbered version (`Mix_009` → `Mix_010`) | [save-incrementally.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/save-incrementally.zip) |
-| [Insert Device via Shortcut](mods/insert-device-via-shortcut) | A shortcut for every Bitwig effect and instrument (plus Tool, Chain, Pro-Q 4). You choose the keys | [insert-device-via-shortcut.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/insert-device-via-shortcut.zip) |
-| [bo ProjectPanelPlugins](mods/bo-project-panel-plugins) **(in development)** | The Project panel's Plug-ins tab shows where each plug-in is used (double-click goes there), plus Delete Selected / Delete All, also for missing plug-ins | [bo-project-panel-plugins.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-project-panel-plugins.zip) |
+| [bo Master](mods/bo-master) 1.0.0 | The master track's strip, always visible beside Bitwig's browser: VU, loudness, spectrum, spectrogram, goniometer or Stereo Tree, fader, pan, Mono / Stereo and the master's plug-ins. Needs Framework: Panels 0.3.0-dev.6 (comes with Patchbay) and the devices bo LUFS, bo Spectrum and bo Scope | [bo-master.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master.zip) |
+| [bo Master Toggle](mods/master-bo-toggle) 1.0.0 | Part of bo Master: shortcuts that show or hide bo Master and switch Mono | [master-bo-toggle.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/master-bo-toggle.zip) |
+| [Save Incrementally](mods/save-incrementally) 1.0.0 | File menu: saves the project as its next numbered version (`Mix_009` → `Mix_010`) | [save-incrementally.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/save-incrementally.zip) |
+| [Insert Device via Shortcut](mods/insert-device-via-shortcut) 1.0.0 | A shortcut for every Bitwig effect and instrument (plus Tool, Chain, Pro-Q 4). You choose the keys | [insert-device-via-shortcut.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/insert-device-via-shortcut.zip) |
+| [bo ProjectPanelPlugins](mods/bo-project-panel-plugins) 1.0.0 | The Project panel's Plug-ins tab shows where each plug-in is used (double-click goes there), plus Delete Selected, and Delete All for missing plug-ins | [bo-project-panel-plugins.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-project-panel-plugins.zip) |
 
 **bo Master complete:** [bo-master-complete.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master-complete.zip) has the bo Master mod, bo Master Toggle (its shortcuts) and the three meter devices bo LUFS, bo Spectrum and bo Scope, all in one download.
 
@@ -39,12 +39,12 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
 
 | Device | Type | What it does | Download |
 |---|---|---|---|
-| [bo Artificial](devices/bo-artificial) | Audio FX | Artificial double tracking after the Abbey Road tape method: a varispeed double that can play ahead of the source (beta) | [bo-Artificial.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Artificial.zip) |
-| [bo Curve](devices/bo-curve) | Audio FX | 1st modding test, a custom saturator with three characteristics. It also has three skins | [bo-Curve.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Curve.zip) |
-| [bo Safety](devices/bo-safety) | Audio FX | Safety limiter for the master. Protects speakers and ears from sudden loud peaks | [bo-Safety.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Safety.zip) |
-| [bo LUFS](devices/bo-lufs) | Audio FX | Loudness meter: momentary, short-term, integrated, true peak. Required for bo Master | [bo-LUFS.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-LUFS.zip) |
-| [bo Spectrum](devices/bo-spectrum) | Audio FX | 31-band spectrum with an equalizer's frequency grid. Required for bo Master | [bo-Spectrum.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Spectrum.zip) |
-| [bo Scope](devices/bo-scope) | Audio FX | Goniometer or Stereo Tree, and correlation meter. Required for bo Master | [bo-Scope.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Scope.zip) |
+| [bo Artificial](devices/bo-artificial) 1.0 | Audio FX | Artificial double tracking after the Abbey Road tape method: a varispeed double that can play ahead of the source | [bo-Artificial.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Artificial.zip) |
+| [bo Curve](devices/bo-curve) 1.5 | Audio FX | 1st modding test, a custom saturator with three characteristics. It also has three skins | [bo-Curve.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Curve.zip) |
+| [bo Safety](devices/bo-safety) 1.0 | Audio FX | Safety limiter for the master. Protects speakers and ears from sudden loud peaks | [bo-Safety.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Safety.zip) |
+| [bo LUFS](devices/bo-lufs) 1.0 | Audio FX | Loudness meter: momentary, short-term, integrated, true peak. Required for bo Master | [bo-LUFS.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-LUFS.zip) |
+| [bo Spectrum](devices/bo-spectrum) 1.5 | Audio FX | 31-band spectrum with an equalizer's frequency grid. Required for bo Master | [bo-Spectrum.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Spectrum.zip) |
+| [bo Scope](devices/bo-scope) 1.0 | Audio FX | Goniometer or Stereo Tree, and correlation meter. Required for bo Master | [bo-Scope.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Scope.zip) |
 
 **The three bo Master meter devices** (LUFS, Spectrum, Scope): [bo-master-devices.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master-devices.zip)
 
@@ -54,10 +54,10 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. They run with the P
 
 | Module | Category | What it does | Download |
 |---|---|---|---|
-| [bo EQ1](modules/bo-eq1) **(beta)** | Filter | One EQ band: low shelf, high shelf, peak or tilt, with a curve display. Minimum phase, no latency | [bo-EQ1.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-EQ1.zip) |
-| [bo Compressor](modules/bo-comp) **(beta)** | Level | VCA bus compressor in the manner of the SSL bus compressor, with a transfer curve and gain-reduction meter. No latency | [bo-Compressor.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Compressor.zip) |
-| [bo Reverb](modules/bo-verb) **(beta)** | Delay/FX | Stereo reverb: Plate, Room and Hall, with a waterfall display. Fully wet, no latency | [bo-Reverb.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Reverb.zip) |
-| [bo Convolution](modules/bo-conv) **(beta)** | Delay/FX | Convolution reverb on Bitwig's own engine: impulse browser and drag and drop, time range and volume envelope, Tune, Pre-Delay. Fully wet | [bo-Convolution.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Convolution.zip) |
+| [bo EQ1](modules/bo-eq1) 1.0 | Filter | One EQ band: low shelf, high shelf, peak or tilt, with a curve display. Minimum phase, no latency | [bo-EQ1.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-EQ1.zip) |
+| [bo Compressor](modules/bo-comp) 1.0 | Level | VCA bus compressor in the manner of the SSL bus compressor, with a transfer curve and gain-reduction meter. No latency | [bo-Compressor.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Compressor.zip) |
+| [bo Reverb](modules/bo-verb) 1.0 | Delay/FX | Stereo reverb: Plate, Room and Hall, with a waterfall display. Fully wet, no latency | [bo-Reverb.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Reverb.zip) |
+| [bo Convolution](modules/bo-conv) 1.0 | Delay/FX | Convolution reverb on Bitwig's own engine: impulse browser and drag and drop, time range and volume envelope, Tune, Pre-Delay. Fully wet | [bo-Convolution.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Convolution.zip) |
 
 Each module's zip has its compact and large versions. **All four in one:** [bo-grid-modules.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-grid-modules.zip)
 

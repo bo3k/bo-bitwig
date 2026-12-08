@@ -1,19 +1,43 @@
 // bo Conv: the convolution's stereo frame (one per call, at the project rate) back to the Grid's 4 frames per
 // call, linearly interpolated (the Grid's own output filter removes the images above the audio range).
+// Safety (revision 20): what the convolution returns goes through safe() (NaN -> 0, held at +-OUT_MAX) before it
+// reaches the Grid; prev is set on the first call.
 component BoConvUp
 {
    audio_inport f32<2> wet;
    audio_outport f32<2>[4] output;
 
+   const f32 IN_MAX = 10000.0;
    f32<2> prev;
+   bool started = false;
+
+   // A sample that is safe to put into the filters: not-a-number becomes 0, anything beyond +-IN_MAX
+   // (infinity too) is held at +-IN_MAX. Written with comparisons only: a comparison with NaN is false.
+   f32 safe(f32 v)
+   {
+      f32 r = 0.0;
+      if (v >= -IN_MAX && v <= IN_MAX)
+         r = v;
+      else if (v > IN_MAX)
+         r = IN_MAX;
+      else if (v < -IN_MAX)
+         r = -IN_MAX;
+      return r;
+   }
 
    process
    {
+      f32<2> w = <safe(wet[0]), safe(wet[1])>;
+      if (!started)
+      {
+         prev = <0.0, 0.0>;
+         started = true;
+      }
       for (i32 i = 0; i < 4; i++)
       {
          f32 t = (i + 1).f32 * 0.25;
-         output[i] = prev + (wet - prev) * <t, t>;
+         output[i] = prev + (w - prev) * <t, t>;
       }
-      prev = wet;
+      prev = w;
    }
 }

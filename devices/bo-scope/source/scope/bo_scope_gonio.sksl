@@ -7,56 +7,32 @@ uniform float4 audioLow;
 uniform float4 audioMedium;
 uniform float4 audioHigh;
 
-float boSec(float k) {
-    k = k < 0. ? k + 11. : (k > 10.5 ? k - 11. : k);
-    if (k < .5) return audioLow.x;
-    if (k < 1.5) return audioLow.y;
-    if (k < 2.5) return audioLow.z;
-    if (k < 3.5) return audioLow.w;
-    if (k < 4.5) return audioMedium.x;
-    if (k < 5.5) return audioMedium.y;
-    if (k < 6.5) return audioMedium.z;
-    if (k < 7.5) return audioMedium.w;
-    if (k < 8.5) return audioHigh.x;
-    if (k < 9.5) return audioHigh.y;
-    return audioHigh.z;
+// Inputs k and k + 1 of the eleven (after the last comes the first again). One reading for the whole
+// drawing: every call is compiled into the shader again, and four of them made its first display slow.
+float2 boPair(float k) {
+    if (k < .5) return float2(audioLow.x, audioLow.y);
+    if (k < 1.5) return float2(audioLow.y, audioLow.z);
+    if (k < 2.5) return float2(audioLow.z, audioLow.w);
+    if (k < 3.5) return float2(audioLow.w, audioMedium.x);
+    if (k < 4.5) return float2(audioMedium.x, audioMedium.y);
+    if (k < 5.5) return float2(audioMedium.y, audioMedium.z);
+    if (k < 6.5) return float2(audioMedium.z, audioMedium.w);
+    if (k < 7.5) return float2(audioMedium.w, audioHigh.x);
+    if (k < 8.5) return float2(audioHigh.x, audioHigh.y);
+    if (k < 9.5) return float2(audioHigh.y, audioHigh.z);
+    return float2(audioHigh.z, audioLow.x);
 }
 
 // Mode Tree: 22 bands, two per input: 10 + band 2j + 1024 * band 2j+1, each pan 0..30 * 32 + half 0..7 * 4 + weight 0..3 (see the Nitro)
-float boBand(float k) {
-    if (k < .5) return audioLow.x;
-    if (k < 1.5) return audioLow.y;
-    if (k < 2.5) return audioLow.z;
-    if (k < 3.5) return audioLow.w;
-    if (k < 4.5) return audioMedium.x;
-    if (k < 5.5) return audioMedium.y;
-    if (k < 6.5) return audioMedium.z;
-    if (k < 7.5) return audioMedium.w;
-    if (k < 8.5) return audioHigh.x;
-    if (k < 9.5) return audioHigh.y;
-    return audioHigh.z;
-}
-
-// band b (0 .. 21; two per input: 10 + band 2j + 1024 * band 2j+1, each pan 0..30 * 32 + half 0..7 * 4 + weight 0..3)
-// -> pan (-1 .. 1), half-width (0 .. 1), weight (0 .. 1), 0
-float4 boUnpack(float b) {
-    float j = floor(b * .5);
-    float v = floor(boBand(j) - 10. + .5);
+// band b (0 .. 21) of its input's value -> pan (-1 .. 1), half-width (0 .. 1), weight (0 .. 1), 0
+float4 boUnpack(float b, float boIn) {
+    float v = floor(boIn - 10. + .5);
     float hi = floor(v / 1024.);
     float c = mod(b, 2.) < .5 ? v - hi * 1024. : hi;
     float pan = floor(c / 32.) / 15. - 1.;
     float hw = mod(floor(c / 4.), 8.) / 7.;
     float w = mod(c, 4.) / 3.;
     return float4(pan, hw, w, 0.);
-}
-
-// the band values at a fractional band index, eased between neighbours
-float4 boTreeAt(float k) {
-    k = clamp(k, 0., 21.);
-    float k0 = floor(k);
-    float f = k - k0;
-    f = f * f * (3. - 2. * f);
-    return mix(boUnpack(k0), boUnpack(min(k0 + 1., 21.)), f);
 }
 
 float boLine(float d, float w) {
@@ -68,7 +44,7 @@ half4 main(float2 fragCoord) {
     float boU = boRes.x / 128.;                 // 128 px wide at 100 %
     float3 boCol = float3(.184, .184, .184);    // the analysers' face, as Master Bo's (47, 47, 47)
     float3 boOrange = float3(1., .529, .075);
-    float3 boRed = float3(.92, .22, .16);
+    float3 boRed = float3(1., 0., 0.);
     float boOff = step(8.5, audioHigh.w);
     float boStrip = 22. * boU;                  // the correlation strip at the bottom
     float boPlotH = boRes.y - boStrip;
@@ -88,11 +64,26 @@ half4 main(float2 fragCoord) {
     boG = max(boG, boLine((boP.x - boP.y) * .70710678 / boPx, 1.) * boInDisc);
     boG = max(boG, boLine((boP.x + boP.y) * .70710678 / boPx, 1.) * boInDisc);
     boCol = mix(boCol, float3(.27, .27, .27), boG * boInPlot);
+    // the two inputs this pixel needs, read once for either mode:
+    // Tree: the bands under this pixel row (frequency up: 20 Hz .. 20 kHz, log)
+    float boTy0 = 18. * boU, boTy1 = boPlotH - 3. * boU;
+    float boTh = boTy1 - boTy0;
+    float boKs = log(1000.) / log(1.3486);                  // band steps over 20 Hz .. 20 kHz
+    float boK = log(20. / 30.) / log(1.3486) + (boTy1 - fragCoord.y) / boTh * boKs;
+    float boKc = clamp(boK, 0., 21.);
+    float boKf = floor(boKc);
+    float boKn = min(boKf + 1., 21.);                       // the band above
+    float boJ = floor(boKf * .5);
+    // Gonio: the sectors on either side of this pixel's angle
+    float2 boQ = boP.y < 0. ? float2(-boP.x, -boP.y) : boP;
+    float boA = atan(boQ.y, boQ.x);         // 0 .. pi
+    float boKg = boA * 11. / 3.14159265 - .5;
+    float boKg0 = floor(boKg);
+    float2 boPr = boPair(boTree > .5 ? boJ : (boKg0 < 0. ? 10. : boKg0));
     if (boOff < .5 && boTree > .5) {
         // the Stereo Tree: frequency up (20 Hz .. 20 kHz, log), pan across (L .. C .. R)
         float boTx0 = 14. * boU, boTx1 = boRes.x - 4. * boU;
-        float boTy0 = 18. * boU, boTy1 = boPlotH - 3. * boU;
-        float boTw = boTx1 - boTx0, boTh = boTy1 - boTy0;
+        float boTw = boTx1 - boTx0;
         float boInT = step(boTx0, fragCoord.x) * step(fragCoord.x, boTx1) * step(boTy0, fragCoord.y) * step(fragCoord.y, boTy1);
         if (boInT > .5) {
             float boMidX = boTx0 + boTw * .5;
@@ -100,23 +91,24 @@ half4 main(float2 fragCoord) {
             float boGr = boLine(fragCoord.x - floor(boMidX) - .5, 1.) * .16;
             boGr = max(boGr, boLine(fragCoord.x - floor(boTx0 + boTw * .25) - .5, 1.) * .06);
             boGr = max(boGr, boLine(fragCoord.x - floor(boTx0 + boTw * .75) - .5, 1.) * .06);
-            for (int d = 1; d <= 3; d++) {
-                float boYd = boTy1 - boTh * (.69897 + float(d - 1)) / 3.; // 100 Hz, 1 kHz, 10 kHz
-                boGr = max(boGr, boLine(fragCoord.y - floor(boYd) - .5, 1.) * .12);
-            }
+            // 100 Hz, 1 kHz, 10 kHz: the nearest of the three
+            float boDec = clamp(floor((boTy1 - fragCoord.y) / boTh * 3. - .69897 + .5), 0., 2.);
+            float boYd = boTy1 - boTh * (.69897 + boDec) / 3.;
+            boGr = max(boGr, boLine(fragCoord.y - floor(boYd) - .5, 1.) * .12);
             boCol = mix(boCol, float3(1., 1., 1.), boGr);
             // the band under this pixel row, and one pixel above and below (for the line's slope)
-            float boT = (boTy1 - fragCoord.y) / boTh;               // 0 at 20 Hz .. 1 at 20 kHz
-            float boKs = log(1000.) / log(1.3486);                  // band steps over 20 Hz .. 20 kHz
-            float boK = log(20. / 30.) / log(1.3486) + boT * boKs;
             float boDk = boKs / boTh;                               // band steps per pixel
-            float4 boB = boTreeAt(boK);
-            float4 boBU = boTreeAt(boK + boDk), boBD = boTreeAt(boK - boDk);
+            // (eased between the two bands it lies between; the slope from the same two)
+            float boFr = boKc - boKf;
+            float4 boB0 = boUnpack(boKf, boPr.x);
+            float4 boB1 = boUnpack(boKn, floor(boKn * .5) > boJ + .5 ? boPr.y : boPr.x);
+            float4 boB = mix(boB0, boB1, boFr * boFr * (3. - 2. * boFr));
+            float boEase = 6. * boFr * (1. - boFr) * step(0., boK) * step(boK, 21.);   // the easing's slope per band
+            float boPanDk = ((boB1.x - boB0.x) * boB.z + boB.x * (boB1.z - boB0.z)) * boEase;   // pan * weight, per band
             // as bo Master: on the centre line where a band is near silence or far below the loudest,
             // else at its own pan and width
             float boW = boB.z;
             boB.x = boB.x * boW;
-            float boPanU = boBU.x * boBU.z, boPanD = boBD.x * boBD.z;
             float boHalf = max(boB.y * boW, boW > .05 ? .012 : 0.);
             float boX = (fragCoord.x - boMidX) / (boTw * .5);       // -1 .. 1
             float boPx2 = 2. / boTw;                                // one pixel in pan units
@@ -124,22 +116,18 @@ half4 main(float2 fragCoord) {
             float boLev = boB.z;
             boCol = mix(boCol, boOrange, boInBand * step(.01, boLev) * .34);
             // the pan line: light orange, 1.25 px, its distance measured across its slope
-            float boSlope = (boPanU - boPanD) / boPx2 * .5;
+            float boSlope = boPanDk * boDk / boPx2;
             float boDist = abs(boX - boB.x) / boPx2 / sqrt(1. + boSlope * boSlope);
             float boLn = 1. - smoothstep(.6, 1.4, boDist);          // the whole height (the centre in silence)
-            boCol = mix(boCol, float3(1., .76, .5), boLn);
+            boCol = mix(boCol, float3(1., .765, .537), boLn);
         }
     }
     if (boOff < .5 && boTree < .5) {
         // the cloud: inside the outline (the sectors' radii, interpolated around the circle), orange
         // specks as Master Bo's samples, denser towards the middle, drawn anew as the outline moves
-        float2 boQ = boP.y < 0. ? float2(-boP.x, -boP.y) : boP;
-        float boA = atan(boQ.y, boQ.x);         // 0 .. pi
-        float boK = boA * 11. / 3.14159265 - .5;
-        float boK0 = floor(boK);
-        float boF = boK - boK0;
+        float boF = boKg - boKg0;
         boF = boF * boF * (3. - 2. * boF);
-        float boRad = min(mix(boSec(boK0), boSec(boK0 + 1.), boF), 1.1);
+        float boRad = min(mix(boPr.x, boPr.y, boF), 1.1);
         float boIn = (1. - smoothstep(boRad * .8, boRad * 1.08, boD)) * step(1e-3, boRad);
         float boSeed = floor((audioLow.x + audioLow.y * 3. + audioMedium.y * 7. + audioMedium.z * 11. + audioHigh.y * 5.) * 400.);
         float boCs = max(1., floor(boU + .5));

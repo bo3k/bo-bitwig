@@ -15,5 +15,6 @@ It is also an action in the **File** category of Settings > Shortcuts, where you
 
 ## Requirements
 
-- Bitwig Studio 6.1.4 (Windows x64); runs on 6.1.7 and 6.1.10.
+- Version 1.0.0 (2026-12-08; the mod itself is unchanged since 0.1.0-dev.3).
+- Made for and tested on Bitwig Studio 6.1.10 (Windows x64); compiled against 6.1.4's names, which Patchbay translates, so it also runs on 6.1.4 and 6.1.7.
 - Framework: Actions and Menus (`action-menu-composition-framework`) 0.7.0-dev.1 or later.

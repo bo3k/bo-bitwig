@@ -71,7 +71,7 @@ def bo_artificial(advance=ADVANCE, logo_button=False) -> Device:
                   .replace("value_inport<bool> layout;", "value_inport<bool> layout;" if logo_button else "value_inport<i32> layout; "),
         description="Artificial double tracking, after the Abbey Road tape method: one or two doubles that drift "
                     "in time and pitch (varispeed, LFO free or tempo-synced, wow, flutter), drive, pan, bass mono",
-        revision=2,           # 2: the drawings follow Bitwig's interface scale
+        revision=3,           # 3: safety (NaN-proof input and knobs, history read only where written, reset, watchdog); 2: the drawings follow Bitwig's interface scale
         prevent_sleep=True,   # the large Varispeed and the displays follow the controls without audio
         tags="adt double tracking doubler tape varispeed chorus vocal width",
         panel_size=(138, 53),

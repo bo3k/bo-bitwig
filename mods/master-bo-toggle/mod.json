@@ -4,7 +4,7 @@
     "id": "master-bo-toggle",
     "name": "Interface: bo Master Toggle",
     "area": "Interface",
-    "version": "0.2.0",
+    "version": "1.0.0",
     "author": "Bo",
     "description": "Two shortcuts, with no keys of their own: Toggle bo Master shows or hides the bo Master panel, as a click on its button does; Toggle Mono (Studio Monitoring) switches Bitwig's Studio Monitoring Mono, as bo Master's mono / stereo icons do. Assign the keys in Settings > Shortcuts > Panel Management.",
     "homepage": "https://github.com/bo3k/bo-bitwig/tree/main/mods/master-bo-toggle",

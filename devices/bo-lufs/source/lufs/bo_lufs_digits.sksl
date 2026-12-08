@@ -93,10 +93,25 @@ float boValue(float2 fragPx, float v, float xr, float y0, float h, float plusSig
     float c2 = none > .5 ? 10. : ones;
     float c1 = none > .5 ? 10. : tens;
     float c0 = none > .5 ? 13. : sign;
-    float cov = boDigit(fragPx, float2(l4, y0), h, c4);
-    cov = max(cov, boDigit(fragPx, float2(l4 - g * .5 - cw * .75, y0), h, 12.));
-    cov = max(cov, boDigit(fragPx, float2(l2, y0), h, c2));
-    cov = max(cov, hasTens > .5 ? boDigit(fragPx, float2(l1, y0), h, c1) : 0.);
-    cov = max(cov, c0 < 12.5 ? boDigit(fragPx, float2(l0, y0), h, c0) : 0.);
+    // A pixel is only ever reached by the two characters it lies between, so only those two are worked
+    // out (five before: a drawing's first display costs the time its shader takes to compile, and
+    // every call of boDigit is compiled in again). From the left: the sign, the tens (or the sign
+    // in their place), the ones, the tenths; 13 is blank.
+    float lC = l2 - g - cw;                                   // the tens' cell
+    float cC = hasTens > .5 ? c1 : c0;
+    float cD = hasTens > .5 ? c0 : 13.;                       // the sign left of the tens
+    float left = fragPx.x < lC + cw * .5 ? 1. : 0.;           // left of the tens' middle: sign and tens
+    float mid = fragPx.x < l2 + cw * .5 ? 1. : 0.;            // left of the ones' middle: tens and ones
+    float xa = left > .5 ? lC - g - cw : (mid > .5 ? lC : l2);
+    float ca = left > .5 ? cD : (mid > .5 ? cC : c2);
+    float xb = left > .5 ? lC : (mid > .5 ? l2 : l4);
+    float cb = left > .5 ? cC : (mid > .5 ? c2 : c4);
+    float cov = max(boDigit(fragPx, float2(xa, y0), h, ca), boDigit(fragPx, float2(xb, y0), h, cb));
+    // the point, as boDigit draws character 12
+    float u = h / 2.;
+    float w = max(.55, .07 * h);
+    float2 qp = (fragPx - float2(l4 - g * .5 - cw * .75, y0)) / float2(u, u);
+    float dp = max(length(qp - float2(.5, 1.9)) - .06, 0.) * u;
+    cov = max(cov, 1. - smoothstep(w - .55, w + .55, dp));
     return cov;
 }

@@ -1,18 +1,27 @@
-// BO Spectrum: one part of the panel's graph (the build sets BO_FIRST, its first band, BO_COUNT, its bands, and
-// BO_SPAN, its width in bands). It draws only the bars or curves and is transparent elsewhere: the face and
-// its grid are one drawing underneath (bo_spectrum_grid.sksl). The grid is still worked out here, so the
-// Plot's fill shows it as before.
+// BO Spectrum: one part of the panel's graph. All four parts are this one text. A part learns which it
+// is from its state slot: the DSP adds 100 per part (0 .. 3), giving its first band (8 per part), its
+// bands (8, the last 7) and its width in bands (8, the last BO_LAST_SPAN). It draws only the bars or
+// curves, translucent where the Plot's fill is, and nothing elsewhere: the face and its grid are one
+// drawing underneath (bo_spectrum_grid.sksl) and show through.
+// Kept small on purpose: a drawing's first display costs the time its shader takes to compile, and
+// loops and repeated function calls made this one slow (about 2 s for the device). No loops; a band's
+// three levels are read once; the curve's slope comes from the cubic itself.
 //   Bars: each band's column cut into a bar (about 3/4) and a gap, pixel-snapped, all the same width.
 //   Plot: a smooth curve through the bands' centres, filled below; it runs on into the
-//         next drawing with the neighbouring bands (slot 0: the band before, slot BO_COUNT + 1: after).
+//         next drawing with the neighbouring bands (slot 0: the band before, the slot after the last band: after).
 // Stereo: orange. M/S: mid orange, side blue in front. Peak hold: a light line (bars: on top of each
 // bar; Plot: a thin curve).
 // Slots (audioLow, audioMedium, audioHigh.xyz): the band before, the drawing's bands, the band after;
 // each 65536 * a + 256 * b + c (a stereo or mid, b side, c hold; round(-dB * 2), 255 = none).
-// audioHigh.w: -1 off, else slope (dB per octave around 1 kHz) + 10 in M/S + 20 in Plot.
+// audioHigh.w: 100 * part + state; state: -1 off, else slope (dB per octave around 1 kHz) + 10 in M/S + 20 in Plot.
 uniform float4 audioLow;
 uniform float4 audioMedium;
 uniform float4 audioHigh;
+
+float boPart() { return floor((audioHigh.w + 50.) / 100.); }          // 0 .. 3
+float boFirst() { return 8. * boPart(); }                             // its first band
+float boCount() { return boPart() > 2.5 ? 7. : 8.; }                  // its bands
+float boSpan() { return boPart() > 2.5 ? BO_LAST_SPAN : 8.; }         // its width in bands
 
 float boSlot(float i) {
     if (i < .5) return audioLow.x;
@@ -28,114 +37,74 @@ float boSlot(float i) {
     return audioHigh.z;
 }
 
-// one of the three levels of a band (k: 0 stereo/mid, 1 side, 2 hold) in dB with the slope, or 999 (none)
-float boLevel(float boBand, float k, float boSlope) {
-    float boV = boSlot(clamp(boBand - BO_FIRST + 1., 0., BO_COUNT + 1.));
+// a band's three levels (x stereo/mid, y side, z hold) as heights in px from the top; boH + 2 = none
+float3 boYs(float boBand, float boSlope, float boH) {
+    float boV = boSlot(clamp(boBand - boFirst() + 1., 0., boCount() + 1.));
     float boA = floor(boV / 65536.);
     float boR = boV - 65536. * boA;
     float boB = floor(boR / 256.);
-    float boC = boR - 256. * boB;
-    float boQ = k < .5 ? boA : (k < 1.5 ? boB : boC);
-    return boQ > 254.5 ? 999. : -boQ * .5 + boSlope * (boBand - 17.) * .33219281;
-}
-
-float boYOf(float boDb, float boH) {
-    return boDb > 998. ? boH + 2. : clamp(-boDb / 72., 0., 1.) * boH;
-}
-
-// the curve's height (px from the top) at a fractional band position: a cubic through the band centres
-// (Catmull-Rom; the drawing has one band beyond each edge, further ones repeat it)
-float boY(float boB, float k, float boSlope, float boH) {
-    return boYOf(boLevel(clamp(boB, max(0., BO_FIRST - 1.), min(30., BO_FIRST + BO_COUNT)), k, boSlope), boH);
-}
-
-float boCurve(float boU, float k, float boSlope, float boH) {
-    boU = clamp(boU, 0., 30.);
-    float boU1 = min(floor(boU), 29.);
-    float boT = boU - boU1;
-    float boP0 = boY(boU1 - 1., k, boSlope, boH);
-    float boP1 = boY(boU1, k, boSlope, boH);
-    float boP2 = boY(boU1 + 1., k, boSlope, boH);
-    float boP3 = boY(boU1 + 2., k, boSlope, boH);
-    float boT2 = boT * boT, boT3 = boT2 * boT;
-    float boV = .5 * (2. * boP1 + (boP2 - boP0) * boT + (2. * boP0 - 5. * boP1 + 4. * boP2 - boP3) * boT2
-                      + (3. * boP1 - boP0 - 3. * boP2 + boP3) * boT3);
-    return clamp(boV, 0., boH + 2.);
+    float3 boQ = float3(boA, boB, boR - 256. * boB);
+    float3 boDb = -boQ * .5 + boSlope * (boBand - 17.) * .33219281;
+    return mix(clamp(-boDb / 72., 0., 1.) * boH, float3(boH + 2.), step(254.5, boQ));
 }
 
 half4 main(float2 fragCoord) {
     float2 boRes = iResolution.xy;
-    float boW = boRes.x / BO_SPAN;               // one band's column (the last drawing has a little room left over)
-    float3 boCol = float3(.184, .184, .184);
+    float boW = boRes.x / boSpan();               // one band's column (the last drawing has a little room left over)
     float3 boOrange = float3(1., .529, .075);
-    float3 boBlue = float3(.275, .588, 1.);
-    float boState = audioHigh.w;
-    float boOff = step(boState, -.5);
+    float3 boBlue = float3(.361, .659, .933);
+    float3 boLight = float3(1., .812, .63);
+    float boState = audioHigh.w - 100. * boPart();
+    if (boState < -.5) return half4(0.);          // off
     float boPlot = step(19.5, boState);
     float boMs = step(9.5, boState - 20. * boPlot);
     float boSlope = boState - 20. * boPlot - 10. * boMs;
-    float boPxDb = boRes.y / 72.;
     float boH = boRes.y;
-    // the grid
-    float boG = 0.;
-    for (int k = 1; k < 6; k++) {
-        float boY = floor(float(k) * 12. * boPxDb) + .5;
-        boG = max(boG, 1. - step(.6, abs(fragCoord.y - boY)));
-    }
-    // the frequencies: 1 .. 9 times each decade from 20 Hz to 20 kHz; the decades (100, 1k, 10k) brighter
-    float boGm = 0.;
-    for (int d = 1; d < 5; d++) {
-        for (int m = 1; m < 10; m++) {
-            float boF = float(m) * exp2(float(d) * 3.32192809);       // m * 10^d
-            float boB = 17. + 10. * log(boF / 1000.) / log(10.);
-            float boOn = step(19.9, boF) * step(boF, 20001.);
-            float boX = floor((boB - BO_FIRST + .5) * boW) + .5;
-            float boHit = boOn * (1. - step(.6, abs(fragCoord.x - boX)));
-            boG = max(boG, boHit * (m == 1 ? 0. : .62));
-            boGm = max(boGm, boHit * (m == 1 ? 1. : 0.));
+    float3 boCol = float3(0.);                    // what is drawn over the face, and how much of it (boA)
+    float boA = 0.;
+    if (boPlot < .5) {
+        float boI = floor(fragCoord.x / boW);
+        float boBw = max(1., floor(boW * .76));
+        float boX0 = floor(boI * boW + (boW - boBw) * .5);
+        float boInBar = step(boX0, fragCoord.x) * step(fragCoord.x, boX0 + boBw - .01) * step(boI, boCount() - .5);
+        float3 boTop = floor(boYs(boFirst() + boI, boSlope, boH));
+        if (boInBar > .5) {
+            if (fragCoord.y >= boTop.x) { boCol = boOrange; boA = 1.; }
+            if (boMs > .5 && fragCoord.y >= boTop.y) { boCol = boBlue; boA = 1.; }
+            if (fragCoord.y >= boTop.z && fragCoord.y <= boTop.z + 2. && boTop.z <= boH) { boCol = boLight; boA = 1.; }
         }
+    } else {
+        // the curves: a cubic through the band centres (Catmull-Rom; the drawing has one band beyond each
+        // edge, further ones repeat it), all three levels at once
+        float boUx = boFirst() + fragCoord.x / boW - .5;                  // the band position (centres at whole numbers)
+        float boU = clamp(boUx, 0., 30.);                                 // flat beyond the first and last band
+        float boU1 = min(floor(boU), 29.);
+        float boT = boU - boU1;
+        float boLo = max(0., boFirst() - 1.), boHi = min(30., boFirst() + boCount());
+        float3 boP0 = boYs(clamp(boU1 - 1., boLo, boHi), boSlope, boH);
+        float3 boP1 = boYs(clamp(boU1, boLo, boHi), boSlope, boH);
+        float3 boP2 = boYs(clamp(boU1 + 1., boLo, boHi), boSlope, boH);
+        float3 boP3 = boYs(clamp(boU1 + 2., boLo, boHi), boSlope, boH);
+        float3 boC1 = boP2 - boP0, boC2 = 2. * boP0 - 5. * boP1 + 4. * boP2 - boP3, boC3 = 3. * boP1 - boP0 - 3. * boP2 + boP3;
+        float3 boRaw = .5 * (2. * boP1 + boC1 * boT + boC2 * boT * boT + boC3 * boT * boT * boT);
+        float3 boY = clamp(boRaw, 0., boH + 2.);
+        // how far the curve moves across this pixel (a steep curve gets a thicker line); none where it is cut off
+        float3 boD = abs(.5 * (boC1 + 2. * boC2 * boT + 3. * boC3 * boT * boT)) / boW
+                     * step(0., boRaw) * step(boRaw, float3(boH + 2.)) * step(0., boUx) * step(boUx, 30.);
+        float3 boDist = abs(fragCoord.y - boY);
+        float3 boIn = step(boY, float3(boH));                         // the level exists
+        float3 boBelow = step(boY, float3(fragCoord.y)) * boIn;       // under the curve: its fill
+        float boLineA = (1. - smoothstep(.7 + .5 * boD.x, 1.4 + .5 * boD.x, boDist.x)) * boIn.x;
+        float boLineB = (1. - smoothstep(.7 + .5 * boD.y, 1.4 + .5 * boD.y, boDist.y)) * boIn.y * boMs;
+        float boLineC = (1. - smoothstep(.4 + .5 * boD.z, 1. + .5 * boD.z, boDist.z)) * boIn.z;
+        float boK = .24 * boBelow.x;                                  // each layer over the ones before
+        boCol = mix(boCol, boOrange, boK); boA = boA + boK * (1. - boA);
+        boK = .30 * boBelow.y * boMs;
+        boCol = mix(boCol, boBlue, boK); boA = boA + boK * (1. - boA);
+        boCol = mix(boCol, boOrange, boLineA); boA = boA + boLineA * (1. - boA);
+        boCol = mix(boCol, boBlue, boLineB); boA = boA + boLineB * (1. - boA);
+        boK = .8 * boLineC;
+        boCol = mix(boCol, boLight, boK); boA = boA + boK * (1. - boA);
     }
-    boCol = mix(boCol, float3(.27, .27, .27), boG);
-    boCol = mix(boCol, float3(.33, .33, .33), boGm);
-    float3 boFace = boCol;                       // what the grid drawing shows here
-    if (boOff < .5) {
-        if (boPlot < .5) {
-            float boI = floor(fragCoord.x / boW);
-            float boBand = BO_FIRST + boI;
-            float boBw = max(1., floor(boW * .76));
-            float boX0 = floor(boI * boW + (boW - boBw) * .5);
-            float boInBar = step(boX0, fragCoord.x) * step(fragCoord.x, boX0 + boBw - .01) * step(boI, BO_COUNT - .5);
-            float boTopA = floor(boYOf(boLevel(boBand, 0., boSlope), boH));
-            float boTopB = floor(boYOf(boLevel(boBand, 1., boSlope), boH));
-            float boTopC = floor(boYOf(boLevel(boBand, 2., boSlope), boH));
-            boCol = boInBar * step(boTopA, fragCoord.y) > .5 ? boOrange : boCol;
-            boCol = boInBar * boMs * step(boTopB, fragCoord.y) > .5 ? boBlue : boCol;
-            float boOnHold = boInBar * step(boTopC, fragCoord.y) * step(fragCoord.y, boTopC + 2.) * step(boTopC, boH);
-            boCol = boOnHold > .5 ? float3(1., .86, .7) : boCol;
-        } else {
-            float boU = BO_FIRST + fragCoord.x / boW - .5;   // the band position (centres at whole numbers)
-            float boE = .5 / boW;                             // half a pixel in bands
-            float boYa = boCurve(boU, 0., boSlope, boH);
-            float boDa = abs(boCurve(boU + boE, 0., boSlope, boH) - boCurve(boU - boE, 0., boSlope, boH));
-            float boLineA = 1. - smoothstep(.7 + .5 * boDa, 1.4 + .5 * boDa, abs(fragCoord.y - boYa));
-            boCol = mix(boCol, boOrange, .24 * step(boYa, fragCoord.y) * step(boYa, boH));
-            if (boMs > .5) {
-                float boYb = boCurve(boU, 1., boSlope, boH);
-                float boDb = abs(boCurve(boU + boE, 1., boSlope, boH) - boCurve(boU - boE, 1., boSlope, boH));
-                float boLineB = 1. - smoothstep(.7 + .5 * boDb, 1.4 + .5 * boDb, abs(fragCoord.y - boYb));
-                boCol = mix(boCol, boBlue, .30 * step(boYb, fragCoord.y) * step(boYb, boH));
-                boCol = mix(boCol, boOrange, boLineA * step(boYa, boH));
-                boCol = mix(boCol, boBlue, boLineB * step(boYb, boH));
-            } else {
-                boCol = mix(boCol, boOrange, boLineA * step(boYa, boH));
-            }
-            float boYc = boCurve(boU, 2., boSlope, boH);
-            float boDc = abs(boCurve(boU + boE, 2., boSlope, boH) - boCurve(boU - boE, 2., boSlope, boH));
-            float boLineC = 1. - smoothstep(.4 + .5 * boDc, 1. + .5 * boDc, abs(fragCoord.y - boYc));
-            boCol = mix(boCol, float3(1., .86, .7), .8 * boLineC * step(boYc, boH));
-        }
-    }
-    float3 boDiff = abs(boCol - boFace);
-    if (max(boDiff.r, max(boDiff.g, boDiff.b)) < .001) return half4(0.);   // nothing drawn: the face shows
-    return half4(half3(boCol), 1.);
+    return half4(half3(boCol), boA);              // premultiplied (boCol was mixed up from nothing)
 }

@@ -30,7 +30,7 @@ CREATOR = "bo"
 DESCRIPTION = "VCA bus compressor in the manner of the SSL bus compressor. No latency."
 KEYWORDS = "compressor comp dynamics bus glue vca ssl sidechain"
 SORT_ORDER = 0
-REVISION = 13
+REVISION = 14
 PANEL = (71, 35) if COMPACT else (107, 53)      # 4 x 2 or 6 x 3 Grid cells
 U_SECONDS = 3
 

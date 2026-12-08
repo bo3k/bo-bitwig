@@ -28,7 +28,7 @@ def bo_scope() -> Device:
         tags="goniometer scope lissajous phase correlation stereo master",
         panel_size=(34, 53),
         prevent_sleep=True,
-        revision=3,          # 2: the Stereo Tree (Mode Gonio / Tree); 3: analysers for bo Master's tree
+        revision=4,          # 2: the Stereo Tree (Mode Gonio / Tree); 3: analysers for bo Master's tree; 4: NaN-proof measurement, redesign on a sample-rate change, theme red
         fft_order=13,        # the analysers: 8192-point FFT (5.9 Hz bins at 48 kHz)
     )
     # the oscilloscope's 11 inputs: A, B, then Frequency, ScaleA, ScaleB, Trigger Index, Trigger Level,

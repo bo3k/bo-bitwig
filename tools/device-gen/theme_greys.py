@@ -69,6 +69,8 @@ def wrap(root, ids_bases):
             continue            # bo Spectrum's covers went with its hidden reset buttons (current build script)
         if sid not in sh and sid == "BO_SPECTRUM_GRID":
             continue            # builds before 2026-11-29 drew the face in each band drawing
+        if sid not in sh and sid.startswith("BO_LUFS_"):
+            continue            # bo LUFS: four readout and four bar drawings until 2026-12-08, one of each since
         o = sh[sid]
         o.set_str(0x3FBC, themed(o.get_str(0x3FBC), base))
         print(f"  themed {sid} (base {base})")
@@ -125,7 +127,8 @@ def curve(root):
 
 PLANS = {
     "lufs": lambda r: (wrap(r, {"BO_LUFS_STRIP": P, **{f"BO_LUFS_READ_{k}": P for k in ("M", "S", "I", "TP")},
-                                **{f"BO_LUFS_BAR_{k}": STRIP for k in ("M", "S", "I", "TP")}}),
+                                **{f"BO_LUFS_BAR_{k}": STRIP for k in ("M", "S", "I", "TP")},
+                                "BO_LUFS_READ": P, "BO_LUFS_BAR": STRIP}),
                        borderless_triggers(r)),
     "spectrum": lambda r: (wrap(r, {"BO_SPECTRUM_GRID": P, **{f"BO_SPECTRUM_BARS_{i}": P for i in range(4)},
                                     **{f"BO_SPECTRUM_COVER_{i}": P for i in range(2)}}),

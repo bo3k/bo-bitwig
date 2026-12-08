@@ -133,8 +133,8 @@ struct bo_safety_limiter
         pk_l = fmax(fabs(yl), pk_l * rel_k);
         pk_r = fmax(fabs(yr), pk_r * rel_k);
         i32 hold_len = cast(rate * 1.5, i32);
-        if (pk_l >= hold_l) { hold_l = pk_l; hold_t_l = 0; } else { hold_t_l = hold_t_l + 1; if (hold_t_l > hold_len) hold_l = pk_l; }
-        if (pk_r >= hold_r) { hold_r = pk_r; hold_t_r = 0; } else { hold_t_r = hold_t_r + 1; if (hold_t_r > hold_len) hold_r = pk_r; }
+        if (pk_l >= hold_l) { hold_l = pk_l; hold_t_l = 0; } else { if (hold_t_l < 2000000000) hold_t_l = hold_t_l + 1; if (hold_t_l > hold_len) hold_l = pk_l; }
+        if (pk_r >= hold_r) { hold_r = pk_r; hold_t_r = 0; } else { if (hold_t_r < 2000000000) hold_t_r = hold_t_r + 1; if (hold_t_r > hold_len) hold_r = pk_r; }
         ui_b[0] = 20.0 * log10(fmax(pk_l, 0.0000001));
         ui_b[1] = 20.0 * log10(fmax(pk_r, 0.0000001));
         ui_b[2] = 20.0 * log10(fmax(hold_l, 0.0000001));

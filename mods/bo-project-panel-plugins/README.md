@@ -14,16 +14,16 @@ Track, chains and container devices down to the device (the device's own name is
 
 ## Delete plug-ins
 
-Two buttons sit under the list. In **Show All** they work on every plug-in, in **Missing** only on missing ones:
+**Delete Selected** sits under the list in both views; **Missing** also has **Delete All**:
 
-- **Delete Selected**: deletes every device of the selected plug-ins, and the device lines you marked. Click a plug-in's name to select it; Shift-click or Ctrl-click (Cmd-click on macOS) to add or remove more.
-- **Delete All**: deletes every plug-in device in the project (in Missing: every device whose plug-in is missing).
+- **Delete Selected**: deletes every device of the selected plug-ins, and the device lines you marked (in Missing: only of missing plug-ins). Click a plug-in's name to select it; Shift-click or Ctrl-click (Cmd-click on macOS) to add or remove more.
+- **Delete All** (Missing only): deletes every device whose plug-in is missing. Show All has no Delete All since 1.0.0: one click there removed every plug-in from the project.
 
 Both are one undo step: Ctrl+Z brings the devices back.
 
 ## Notes
 
-- Built against Bitwig 6.1.4, tested in 6.1.7 and 6.1.10.
-- In development (0.1.0-dev.8). **Download:** [bo-project-panel-plugins.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-project-panel-plugins.zip) (or `bo-project-panel-plugins-<version>.zip`).
+- Made for and tested on Bitwig 6.1.10; compiled against 6.1.4's names, which Patchbay translates, so it also runs on 6.1.4 and 6.1.7.
+- Version 1.0.0 (2026-12-08). **Download:** [bo-project-panel-plugins.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-project-panel-plugins.zip) (or `bo-project-panel-plugins-<version>.zip`).
 - Until 0.1.0-dev.7 this mod was called **Plug-in Locations** (mod ID `used-plugins-paths`). Both change the same panel: remove the old one in Patchbay before adding this one.
 - No frameworks needed.

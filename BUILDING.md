@@ -24,7 +24,7 @@ bo Master compiles against Framework: Panels 0.3.0-dev.6 (`build-mod.sh mods/bo-
 
 bo Master Toggle calls Framework: Panels' click handler for bo Master's button (`Stack.clicked`), which isn't part of the framework's API, by reflection. If a framework version changes it, the shortcut logs why and does nothing.
 
-`uses.tsv` (written by the build) lists the Bitwig names a mod uses; Patchbay translates only those to the installed Bitwig version, so a name missing from it fails when that code runs. Mods are built against Bitwig 6.1.4; Patchbay translates them to the other versions itself.
+`uses.tsv` (written by the build) lists the Bitwig names a mod uses; Patchbay translates only those to the installed Bitwig version, so a name missing from it fails when that code runs. Mods are built against Bitwig 6.1.4's names; Patchbay translates them to the other versions itself. They are made for and tested on 6.1.10.
 
 Two things Patchbay's translation doesn't cover:
 

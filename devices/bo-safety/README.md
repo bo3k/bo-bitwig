@@ -11,3 +11,5 @@ Protects speakers and ears. The sound passes unchanged until a peak goes over th
 Put it last on the master.
 
 **Download:** [bo-Safety.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Safety.zip)
+
+**Version 1.0** (2026-12-08, revision 2): the meter's colours are the default theme's own (Meter Normal, Meter Yellow, the accent, Meter Clipping; the state lamp Activation Green). The protection is unchanged. Delete the device and insert it again.

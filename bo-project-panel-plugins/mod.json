@@ -4,9 +4,9 @@
     "id": "bo-project-panel-plugins",
     "name": "Project: bo ProjectPanelPlugins",
     "area": "Project",
-    "version": "0.1.0-dev.8",
+    "version": "1.0.0",
     "author": "Bo",
-    "description": "The project's Plug-ins panel: each plug-in unfolds to the tracks, chains and devices that use it (a click selects that device and scrolls to it), and the Missing list gets Delete Selected and Delete All, which remove the devices of missing plug-ins from the project in one undo step.",
+    "description": "The project's Plug-ins panel: each plug-in unfolds to the tracks, chains and devices that use it (a click selects that device and scrolls to it), with Delete Selected under the list; the Missing list also gets Delete All, which removes the devices of all missing plug-ins from the project in one undo step.",
     "homepage": "https://github.com/bo3k/bo-bitwig/tree/main/mods/bo-project-panel-plugins",
     "documentation": "readme"
   },

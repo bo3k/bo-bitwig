@@ -23,6 +23,6 @@ half4 main(float2 fc0) {
     float slope = (b - a) * (H * .5 - 3.) / (W / 11.);
     float d = abs(fc.y - y) / sqrt(1. + slope * slope);
     float ink = 1. - smoothstep(.6, 1.4, d);
-    col = mix(col, float3(1., .55, .15), ink);
+    col = mix(col, float3(1., .529, .075), ink);
     return half4(col, 1.);
 }

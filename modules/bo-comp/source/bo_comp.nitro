@@ -10,10 +10,17 @@
 // drive                   : linear (Bitwig's standard Drive knob)
 // attack, release   : seconds
 // sc_freq           : pitch (MIDI note) of the sidechain high-pass; at 20 Hz it is practically off
+//
+// Safety (revision 14): input and sidechain samples go through safe() (NaN -> 0, held at +-100 = +40 dBFS),
+// knob values through par(), all state is set on the first call, and the detector and the gain reduction
+// are cleared if they ever leave their range. Before, one NaN left the detector dead (no more compression)
+// and one Inf left the output muted, both for good.
 component BoComp
 {
    const f32 PI = 3.141592653589793;
    const f32 DB = 8.685889638065035;         // 20 / ln(10)
+   const f32 IN_MAX = 100.0;
+   const f32 STATE_MAX = 1.0e6;
 
    audio_inport f32<2>[4] input;
    audio_inport f32<2>[4] sc;
@@ -36,20 +43,60 @@ component BoComp
    f32 level_env;
    f32 level_db;
    f32 gr_now;
+   bool started = false;
+
+   // A sample that is safe to put into the filters: not-a-number becomes 0, anything beyond +-IN_MAX
+   // (infinity too) is held at +-IN_MAX. Written with comparisons only: a comparison with NaN is false.
+   f32 safe(f32 v)
+   {
+      f32 r = 0.0;
+      if (v >= -IN_MAX && v <= IN_MAX)
+         r = v;
+      else if (v > IN_MAX)
+         r = IN_MAX;
+      else if (v < -IN_MAX)
+         r = -IN_MAX;
+      return r;
+   }
+
+   // A knob value: held within lo .. hi; not-a-number becomes def.
+   f32 par(f32 v, f32 lo, f32 hi, f32 def)
+   {
+      f32 r = def;
+      if (v >= lo && v <= hi)
+         r = v;
+      else if (v > hi)
+         r = hi;
+      else if (v < lo)
+         r = lo;
+      return r;
+   }
 
    process
    {
       f32 rate = 4.0 * EC.samplerate.f32;
-      f32 thr = DB * log(fmax(threshold, 1.0e-6));
-      f32 r = fmax(ratio, 1.0);
+      f32 thr = DB * log(par(threshold, 1.0e-6, 1000.0, 0.3162278));
+      f32 r = par(ratio, 1.0, 1000.0, 4.0);
       f32 slope = 1.0 - 1.0 / r;
-      f32 a_att = exp(-1.0 / (fmax(attack, 0.00005) * rate));
-      f32 a_rel = exp(-1.0 / (fmax(release, 0.005) * rate));
-      f32 kw = fmax(DB * log(fmax(knee, 1.0)), 0.01);
-      f32<2> vdrive = <drive, drive>;
+      f32 a_att = exp(-1.0 / (par(attack, 0.00005, 10.0, 0.01) * rate));
+      f32 a_rel = exp(-1.0 / (par(release, 0.005, 60.0, 0.3) * rate));
+      f32 kw = fmax(DB * log(par(knee, 1.0, 1000.0, 1.9952623)), 0.01);
+      f32 mk = par(makeup, 0.0, 1000.0, 1.0);
+      f32 drv = par(drive, 0.0, 16.0, 1.0);
+      f32<2> vdrive = <drv, drv>;
+      if (!started)
+      {
+         hp1 = <0.0, 0.0>;
+         hp2 = <0.0, 0.0>;
+         gr_env = 0.0;
+         level_env = -120.0;
+         level_db = -120.0;
+         gr_now = 0.0;
+         started = true;
+      }
 
       // sidechain high-pass: trapezoidal SVF, Q 0.7071
-      f32 fc = fmin(440.0 * pow(2.0, (sc_freq - 69.0) / 12.0), 0.45 * rate);
+      f32 fc = fmin(440.0 * pow(2.0, (par(sc_freq, -200.0, 200.0, 15.486) - 69.0) / 12.0), 0.45 * rate);
       f32 w = PI * fc / rate;
       f32 g = sin(w) / cos(w);
       f32 k = 1.4142136;
@@ -64,11 +111,12 @@ component BoComp
 
       for (i32 i = 0; i < 4; i++)
       {
-         f32<2> x = input[i] * vdrive;
+         f32<2> xin = <safe(input[i][0]), safe(input[i][1])>;
+         f32<2> x = xin * vdrive;
          f32<2> s = x;
          if (sc_connected)
          {
-            s = sc[i];
+            s = <safe(sc[i][0]), safe(sc[i][1])>;
          }
          f32<2> v3 = s - hp2;
          f32<2> v1 = vc1 * hp1 + vc2 * v3;
@@ -112,13 +160,33 @@ component BoComp
             level_env = a_rel * level_env + (1.0 - a_rel) * xdb;
          }
 
-         f32 gain = exp(-red / DB) * makeup;
+         f32 gain = exp(-red / DB) * mk;
          output[i] = x * <gain, gain>;
          level_db = level_env;
          gr_now = red;
       }
 
-      ui = <thr, r, kw, DB * log(fmax(makeup, 1.0e-6))>;
+      // watchdog: detector or gain reduction NaN or out of range -> start again (the next peaks set them anew)
+      if (!(hp1[0] >= -STATE_MAX && hp1[0] <= STATE_MAX && hp1[1] >= -STATE_MAX && hp1[1] <= STATE_MAX
+            && hp2[0] >= -STATE_MAX && hp2[0] <= STATE_MAX && hp2[1] >= -STATE_MAX && hp2[1] <= STATE_MAX))
+      {
+         hp1 = <0.0, 0.0>;
+         hp2 = <0.0, 0.0>;
+      }
+      if (!(gr_env >= 0.0 && gr_env <= 400.0))
+      {
+         gr_env = 0.0;
+         gr_now = 0.0;
+         for (i32 i = 0; i < 4; i++)
+            output[i] = <0.0, 0.0>;
+      }
+      if (!(level_env >= -400.0 && level_env <= 400.0))
+      {
+         level_env = -120.0;
+         level_db = -120.0;
+      }
+
+      ui = <thr, r, kw, DB * log(fmax(mk, 1.0e-6))>;
       ui_level = <level_db, gr_now, 0.0, 0.0>;
    }
 }

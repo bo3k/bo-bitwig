@@ -10,3 +10,5 @@ A goniometer (left and right as a cloud of dots) or a Stereo Tree, with a correl
 [bo Master](../../mods/bo-master) shows the same goniometer and a finer Stereo Tree, from this device's four spectrum analysers (L, R, mid, side; revision 3). Its Gonio / Tree switch and this device's Mode are one setting.
 
 **Download:** [bo-Scope.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Scope.zip)
+
+**Version 1.0** (2026-12-08, revision 4): a NaN or infinite input sample no longer sticks in the display; the Tree's filters are designed again when the sample rate changes; the device appears faster the first time it is shown; the red is the theme's Meter Clipping (its default value). Delete the device and insert it again.

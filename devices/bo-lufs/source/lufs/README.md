@@ -42,6 +42,7 @@ also caught "send must be used within the process method".
 |---|---|
 | `bo_lufs.nitro.in`, `tp_fill.inc` | DSP source; the build inlines the true-peak coefficients |
 | `bo_lufs_font.sksl`, `bo_lufs_bars.sksl`, `bo_lufs_readout.sksl` | First version's shader displays (not used now) |
+| `bo_lufs_row.sksl`, `bo_lufs_bar.sksl` | One readout / one bar per drawing, as built until 2026-12-08 (not used now; `bo_lufs_rows.sksl` and `bo_lufs_meters.sksl` hold all four) |
 | `ref_loudness.py` | Independent float64 reference straight from the standards |
 | `sim_bo_lufs.py` | Model of the Nitro algorithm (histograms, gates, filter) |
 | `test_bo_lufs.py` | EBU Tech 3341 cases 1–5, Tech 3342 cases 1–4, random programme vs reference |

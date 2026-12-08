@@ -13,7 +13,7 @@
 // Peak hold (hold_time 1 .. 4 = 1 s, 3 s, 10 s, for ever; 0 = Off; on the stereo or mid level): each band's highest level, kept for the
 // hold time (1, 3, 10 s or for ever), then falling 12 dB/s.
 // The panel's four drawings get 12 values each (sp0..2, sp3..5, sp6..8, sp9..11): the band before the
-// drawing's first, its own bands (8, the last 7), the band after it, a spare, the state: -1 off, else the
+// drawing's first, its own bands (8, the last 7), the band after it, a spare, 100 * the drawing's number (0 .. 3) + the state: -1 off, else the
 // slope (0, 3, 4.5) + 10 in M/S + 20 as a curve (Plot). Each band's value packs three levels,
 // 65536 * a + 256 * b + c, each round(-dB * 2) (0 .. 255, 0.5 dB steps down to -127.5; 255 = none):
 // a the stereo or mid level, b the side (none in Stereo), c the peak hold (none when Hold is off).
@@ -76,6 +76,20 @@ struct bo_spectrum
     f32 fall = 0.0;
     i32 count = 0;
     bool inited = false;
+
+    // a sample for the measurement only (the audio output is the input, untouched): not-a-number counts
+    // as 0, anything beyond +-1e6 (infinity too) as +-1e6, so one bad sample can't stay in the filters
+    f64 fin(f32 v)
+    {
+        f32 y = 0.0;
+        if (v >= -1000000.0 && v <= 1000000.0)
+            y = v;
+        else if (v > 1000000.0)
+            y = 1000000.0;
+        else if (v < -1000000.0)
+            y = -1000000.0;
+        return cast(y, f64);
+    }
 
     void design()
     {
@@ -204,7 +218,8 @@ struct bo_spectrum
         ana_m[1] = m;
         ana_s[0] = sd;
         ana_s[1] = sd;
-        if (!inited)
+        // a fresh instance, or a new sample rate: design the bank for it (levels and holds start again)
+        if (!inited || cast(EC.samplerate, f64) != rate64)
         {
             inited = true;
             design();
@@ -213,9 +228,9 @@ struct bo_spectrum
         if (show)
         {
             if (mode == 1)
-                bank(cast(m, f64), cast(sd, f64));
+                bank(fin(m), fin(sd));
             else
-                bank(cast(x[0], f64), cast(x[1], f64));
+                bank(fin(x[0]), fin(x[1]));
             count = count + 1;
             if (count >= 64)
             {
@@ -262,7 +277,7 @@ struct bo_spectrum
         sp5[0] = pk[15];
         sp5[1] = pk[16];
         sp5[2] = 16777215.0;
-        sp5[3] = sl;
+        sp5[3] = sl + 100.0;       // + 100 per part: the drawing's number (the four share one shader)
         sp6[0] = pk[15];
         sp6[1] = pk[16];
         sp6[2] = pk[17];
@@ -274,7 +289,7 @@ struct bo_spectrum
         sp8[0] = pk[23];
         sp8[1] = pk[24];
         sp8[2] = 16777215.0;
-        sp8[3] = sl;
+        sp8[3] = sl + 200.0;       // + 100 per part: the drawing's number (the four share one shader)
         sp9[0] = pk[23];
         sp9[1] = pk[24];
         sp9[2] = pk[25];
@@ -286,6 +301,6 @@ struct bo_spectrum
         sp11[0] = 16777215.0;
         sp11[1] = 16777215.0;
         sp11[2] = 16777215.0;
-        sp11[3] = sl;
+        sp11[3] = sl + 300.0;       // + 100 per part: the drawing's number (the four share one shader)
     }
 }
