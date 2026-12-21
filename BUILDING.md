@@ -49,8 +49,8 @@ Build scripts are in each device's `source/` folder: Python 3.10+, and [bitwig-n
 - **bo Artificial:** `python build_bo_artificial.py` writes `out/bo Artificial.bwdevice` (the file in the repo; no theme-grey step). It strips the C2PA chunk some file transfers add to `art/logo.png`.
 - **bo Curve:** `python build_bo_sat.py` writes `out/bo Curve.bwdevice`; then `python ../../../tools/device-gen/theme_greys.py curve "out/bo Curve.bwdevice" "../bo Curve.bwdevice"` gives the file in the repo. The Vintage skin's images are made from the renders in `satv5/` with `python make_sat_background.py satv5`.
 - **bo Safety:** `python build_bo_safety_limiter.py`, then `theme_greys.py safety`.
-- **bo Scope:** `python build_bo_scope.py`, then `theme_greys.py scope`.
-- **bo LUFS:** `python build_bo_lufs.py`, then `reset_buttons.py lufs`, `theme_greys.py lufs` and `lufs_scopes.py <in> "../../bo-scope/bo Scope.bwdevice" - <out>`, in that order.
+- **bo Scope:** `python build_bo_scope.py`, then `theme_greys.py scope` and `scope_wiring.py <in> <out>`, in that order.
+- **bo LUFS:** `python build_bo_lufs.py`, then `reset_buttons.py lufs`, `theme_greys.py lufs`, `lufs_scopes.py <in> "../../bo-scope/bo Scope.bwdevice" - <out>` and `scope_wiring.py <in> <out>`, in that order.
 - **bo Spectrum:** `python build_bo_spectrum.py`, then `theme_greys.py spectrum`. Its face and grid are one drawing (`bo_spectrum_grid.sksl`) under the four band drawings (`bo_spectrum_bars.sksl`), which draw only the bars and curves: four translucent faces side by side overlapped by a pixel where Bitwig rounds their edges, which showed as dark lines.
 
 `tools/device-gen` (since 2026-11-29) has everything these scripts use: trigger buttons, value readouts, Bitwig's scope and spectrum displays, label fonts, Inspector controls, the FFT size, the device's `revision`. With it, each script above rebuilds the `.bwdevice` in the repo byte for byte (checked for bo Curve, bo Safety, bo Scope and bo LUFS; bo Spectrum 1.1 is a new build).
@@ -60,6 +60,10 @@ A device's `revision` (metadata `revision_no`) is its version for Patchbay Launc
 ### bo LUFS's values for bo Master
 
 `tools/device-gen/lufs_scopes.py` gives bo LUFS two of Bitwig's oscilloscopes, fed by four audio outputs of its DSP (M and S, I and TP), which bo Master reads. It used to pass them through hidden readout parameters, but a value the DSP sends to a parameter is an undoable change in Bitwig, ten a second. Run it after `theme_greys.py`; the `.bwdevice` in the repo has both.
+
+### The oscilloscopes' time base and trigger
+
+`tools/device-gen/scope_wiring.py <in> <out>` is the last step for bo Scope and bo LUFS (since bo Scope revision 5 and bo LUFS revision 3). It connects each oscilloscope's Frequency input to the code's `sc_hz` output (sample rate / 100: one sample a column) and its Trigger Index to a constant holding 2 (Free). Without it both inputs read 0. On x64 the oscilloscope then still records one sample a column; on Apple Silicon a column then takes 8,388,608 samples, and bo Master's goniometer and LUFS meter stay empty. The script's header has what was measured.
 
 ### Reset buttons
 

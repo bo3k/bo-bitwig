@@ -1,6 +1,7 @@
 """Build "BO Scope.bwdevice": a pass-through device holding Bitwig's own oscilloscope (L on A, R on B).
 
     python build_bo_scope.py      -> out/BO Scope.bwdevice
+    then tools/device-gen: theme_greys.py scope, scope_wiring.py (BUILDING.md)
 
 Master Bo finds it by name and reads the oscilloscope's two sample buffers for its goniometer and
 correlation meter.
@@ -28,11 +29,12 @@ def bo_scope() -> Device:
         tags="goniometer scope lissajous phase correlation stereo master",
         panel_size=(34, 53),
         prevent_sleep=True,
-        revision=4,          # 2: the Stereo Tree (Mode Gonio / Tree); 3: analysers for bo Master's tree; 4: NaN-proof measurement, redesign on a sample-rate change, theme red
+        revision=5,          # 2: the Stereo Tree (Mode Gonio / Tree); 3: analysers for bo Master's tree; 4: NaN-proof measurement, redesign on a sample-rate change, theme red; 5: the oscilloscope's time base and trigger are set (bo Master's goniometer on Apple Silicon)
         fft_order=13,        # the analysers: 8192-point FFT (5.9 Hz bins at 48 kHz)
     )
-    # the oscilloscope's 11 inputs: A, B, then Frequency, ScaleA, ScaleB, Trigger Index, Trigger Level,
-    # Hold off, Slope, Show B, Note Trigger left unconnected (connecting values there crashes the engine)
+    # the oscilloscope's 11 inputs: A and B here. Frequency (<- sc_hz) and Trigger Index (<- Free) are
+    # connected by scope_wiring.py after the build; ScaleA, ScaleB, Trigger Level, Hold off, Slope,
+    # Show B and Note Trigger stay unconnected
     dev.scopes.append(["sc_l", "sc_r"] + [None] * 9)
     # Bitwig's spectrum analysers for bo Master's Stereo Tree, in this order: L, R, mid, side
     # (the oscilloscope's buffers hold its display's columns, not consecutive samples: no good for an FFT)

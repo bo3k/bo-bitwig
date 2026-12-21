@@ -1,6 +1,6 @@
 # bo-bitwig
 
-Mods, devices and Grid modules for Bitwig Studio on Windows. Made for and tested on **Bitwig 6.1.10** with the Patchbay mod loader (BML); they also run on 6.1.4 and 6.1.7. Everything is a full release: version 1.0 (bo Curve and bo Spectrum 1.5).
+Mods, devices and Grid modules for Bitwig Studio on Windows. Made for and tested on **Bitwig 6.1.10** with the Patchbay mod loader (BML); they also run on 6.1.4 and 6.1.7. Everything is a full release: version 1.0 (bo Curve and bo Spectrum 1.5, bo LUFS and bo Scope 1.1).
 
 **Downloads:** [Mods](#mods) · [Devices](#devices) · [Grid modules](#grid-modules) · [Install](#install) · [All releases](https://github.com/bo3k/bo-bitwig/releases) · [Changelog](CHANGELOG.md)
 
@@ -42,9 +42,9 @@ Mods, devices and Grid modules for Bitwig Studio on Windows. Made for and tested
 | [bo Artificial](devices/bo-artificial) 1.0 | Audio FX | Artificial double tracking after the Abbey Road tape method: a varispeed double that can play ahead of the source | [bo-Artificial.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Artificial.zip) |
 | [bo Curve](devices/bo-curve) 1.5 | Audio FX | 1st modding test, a custom saturator with three characteristics. It also has three skins | [bo-Curve.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Curve.zip) |
 | [bo Safety](devices/bo-safety) 1.0 | Audio FX | Safety limiter for the master. Protects speakers and ears from sudden loud peaks | [bo-Safety.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Safety.zip) |
-| [bo LUFS](devices/bo-lufs) 1.0 | Audio FX | Loudness meter: momentary, short-term, integrated, true peak. Required for bo Master | [bo-LUFS.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-LUFS.zip) |
+| [bo LUFS](devices/bo-lufs) 1.1 | Audio FX | Loudness meter: momentary, short-term, integrated, true peak. Required for bo Master | [bo-LUFS.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-LUFS.zip) |
 | [bo Spectrum](devices/bo-spectrum) 1.5 | Audio FX | 31-band spectrum with an equalizer's frequency grid. Required for bo Master | [bo-Spectrum.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Spectrum.zip) |
-| [bo Scope](devices/bo-scope) 1.0 | Audio FX | Goniometer or Stereo Tree, and correlation meter. Required for bo Master | [bo-Scope.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Scope.zip) |
+| [bo Scope](devices/bo-scope) 1.1 | Audio FX | Goniometer or Stereo Tree, and correlation meter. Required for bo Master | [bo-Scope.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Scope.zip) |
 
 **The three bo Master meter devices** (LUFS, Spectrum, Scope): [bo-master-devices.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-master-devices.zip)
 

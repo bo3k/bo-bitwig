@@ -5,6 +5,9 @@ instead of four hidden readout parameters the DSP wrote every 100 ms (each write
   - the Nitro code (stored as source) gets four audio outputs bm_a .. bm_d (ports 3 .. 6) carrying
     M, S, I and TP max + 1000 as steady signals, and no longer sends m_val .. tp_val;
   - two oscilloscope atoms (cloned from bo Scope's) take bm_a / bm_b and bm_c / bm_d as inputs A / B.
+    Only A and B are taken over: bo Scope's own time base and trigger connections lead into bo Scope, so
+    the clones' other inputs are left unconnected here. scope_wiring.py, the build's next and last step,
+    connects them to bo LUFS's own sc_hz output and to a constant.
 
 usage: lufs_scopes.py <bo LUFS.bwdevice> <bo Scope.bwdevice> <new nitro source> <out.bwdevice>
        lufs_scopes.py <bo LUFS.bwdevice> <bo Scope.bwdevice> - <out.bwdevice>
@@ -17,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bwdevice import BwDevice  # noqa: E402
 from bwobj import Ref, parse_body, write_body, walk, clone  # noqa: E402
+from bwgen import connection  # noqa: E402
 
 PORTS = [(3, 4), (5, 6)]           # bm_a, bm_b -> first oscilloscope; bm_c, bm_d -> second
 # Bitwig numbers a Nitro atom's audio outputs first (out 0, ui_a 1, ui_b 2, bm_a .. bm_d 3 .. 6), then its
@@ -32,7 +36,9 @@ def main(lufs_path, scope_path, nitro_path, out_path):
     assert nitro.get(0x3918) == b"\x00", "expected Nitro stored as source"
     holder = next(o for o in walk(root) if o.get(0x3D8D, None) is not None)
     names = [o.get_str(0x216D) for o in holder.get(0x3D8D)]
-    already = names == ["out", "ui_a", "ui_b", "bm_a", "bm_b", "bm_c", "bm_d", "m_val", "s_val", "i_val", "tp_val"]
+    # sc_hz (since bo LUFS revision 3): the oscilloscopes' time base, connected by scope_wiring.py
+    already = names in (["out", "ui_a", "ui_b", "bm_a", "bm_b", "bm_c", "bm_d", "m_val", "s_val", "i_val", "tp_val"],
+                        ["out", "ui_a", "ui_b", "bm_a", "bm_b", "bm_c", "bm_d", "sc_hz", "m_val", "s_val", "i_val", "tp_val"])
     if not already:
         nitro.set(0x28B5, b"\x00" + Path(nitro_path).read_text().encode("utf-8"))
     scope_root = parse_body(bytes(BwDevice(Path(scope_path).read_bytes()).body))
@@ -42,6 +48,8 @@ def main(lufs_path, scope_path, nitro_path, out_path):
     for n, (pa, pb) in enumerate(PORTS):
         osc = clone(template)
         ins = osc.get(0x1832).get(0x266)
+        for i in range(2, len(ins)):                          # only A and B are taken over (see above)
+            ins[i] = connection(None)
         for conn, port in ((ins[0], pa), (ins[1], pb)):
             conn.field(0xF8).value = Ref(nitro)
             conn.field(0xF9).value = port.to_bytes(len(conn.field(0xF9).value), "big")

@@ -11,4 +11,6 @@ A goniometer (left and right as a cloud of dots) or a Stereo Tree, with a correl
 
 **Download:** [bo-Scope.zip](https://github.com/bo3k/bo-bitwig/releases/latest/download/bo-Scope.zip)
 
+**Version 1.1** (2026-12-21, revision 5): bo Master's goniometer works on macOS (Apple Silicon), where it stayed empty. bo Master reads this device through one of Bitwig's oscilloscopes, whose time base and trigger the device had left unconnected; it now sets both (one sample per column at every sample rate, trigger Free). The device's own panel and the audio are as before, and so is everything on Windows. Replace the file and restart Bitwig; if bo Master still shows nothing in a project, delete the device and insert it again.
+
 **Version 1.0** (2026-12-08, revision 4): a NaN or infinite input sample no longer sticks in the display; the Tree's filters are designed again when the sample rate changes; the device appears faster the first time it is shown; the red is the theme's Meter Clipping (its default value). Delete the device and insert it again.

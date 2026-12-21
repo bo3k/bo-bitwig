@@ -24,8 +24,11 @@
 //   ui_b: true peak max since Reset (dBTP), heartbeat, 0, true peak of the last 100 ms (dBTP)
 // Values for bo Master (no value yet = -100), into two of Bitwig's oscilloscopes, which bo Master
 // reads: bm_a momentary and bm_b short-term (the first), bm_c integrated and bm_d true peak max (the
-// second). Each is sent as +-(value + 200), its sign flipping every sample, because an oscilloscope
-// only records a signal that crosses zero; true peak as +-(value + 1200), which tells the two apart.
+// second). Each is sent as +-(value + 200), its sign flipping every sample; true peak as
+// +-(value + 1200), which tells the two apart. (The flip is from when the oscilloscopes started a
+// recording at their input A's zero crossing. Since revision 3 their trigger source is Free and
+// sc_hz, sample rate / 100, is their time base, one sample a column: tools/device-gen/scope_wiring.py.
+// The flip stays, as bo Master reads it.)
 // Signals, not parameter values: a value the DSP sends to a parameter is an undoable change in
 // Bitwig, ten a second. (m_val .. tp_val are no longer sent. Audio outputs come first: an
 // oscilloscope only connects to those.)
@@ -44,6 +47,7 @@ struct bo_lufs
     audio_outport<f32> bm_b;
     audio_outport<f32> bm_c;
     audio_outport<f32> bm_d;
+    audio_outport<f32> sc_hz;       // the oscilloscopes' time base (their Frequency input): one sample a column, as in bo Scope
     value_outport<f32> m_val;
     value_outport<f32> s_val;
     value_outport<f32> i_val;
@@ -468,5 +472,6 @@ struct bo_lufs
         bm_b = bm_sign * (fmax(v_s, -100.0) + 200.0);
         bm_c = bm_sign * (fmax(v_i, -100.0) + 200.0);
         bm_d = bm_sign * (fmax(todb(tp_max), -100.0) + 1200.0);
+        sc_hz = cast(EC.samplerate, f32) / 100.0;
     }
 }

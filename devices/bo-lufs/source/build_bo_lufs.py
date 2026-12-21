@@ -72,7 +72,7 @@ def bo_lufs() -> Device:
         inspector_size=(40, 15),
         inspector_in_panels=True,
         prevent_sleep=True,
-        revision=2,           # 2: the measurement survives NaN/infinite samples and a sample-rate change; theme reds
+        revision=3,           # 2: the measurement survives NaN/infinite samples and a sample-rate change; theme reds; 3: the oscilloscopes' time base and trigger are set (bo Master's LUFS meter on Apple Silicon)
     )
     # the meter strip behind the bars and their scale, as the Tool device's (drawn first, under the labels)
     dev.display((LUFS / "bo_lufs_strip.sksl").read_text(), rect=(0, BAR_Y - 2, 53, BAR_H + 4), inputs=INPUTS,

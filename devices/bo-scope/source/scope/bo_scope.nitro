@@ -1,6 +1,6 @@
 // BO Scope: passes the audio through unchanged and feeds L and R to Bitwig's own oscilloscope
-// (inputs A and B; its other inputs stay unconnected: feeding them crashes the audio engine),
-// whose sample buffers Master Bo reads for its goniometer.
+// (inputs A and B; sc_hz is its time base and its trigger source is Free, both connected by
+// tools/device-gen/scope_wiring.py), whose sample buffers Master Bo reads for its goniometer.
 //
 // Its own panel shows the goniometer's outline: the point cloud's reach in 11 directions over the
 // half circle (mid up, side across; audio's cloud is point-symmetric, the shader mirrors it),
@@ -24,6 +24,7 @@ struct bo_scope
     audio_outport<f32<2>> out;
     audio_outport<f32> sc_l;
     audio_outport<f32> sc_r;
+    audio_outport<f32> sc_hz;       // the oscilloscope's time base (its Frequency input), see below
     audio_outport<f32<2>> an_l;     // for bo Master's Stereo Tree: Bitwig's spectrum analysers get L, R,
     audio_outport<f32<2>> an_r;     // mid (L + R) / 2 and side (L - R) / 2, each on both channels
     audio_outport<f32<2>> an_m;
@@ -79,6 +80,13 @@ struct bo_scope
         out[1] = x[1];
         sc_l = x[0];
         sc_r = x[1];
+        // The oscilloscope's time base. It spreads two periods of its Frequency over its 675 columns and
+        // never puts less than one sample in a column, so any frequency from sample rate / 337.5 up gives
+        // one sample a column, and the pairs bo Master reads are true L/R samples. Left unconnected the
+        // input reads 0: on x64 a column is then one sample too, on Apple Silicon it takes 8,388,608
+        // samples (measured, December 2026: tools/device-gen/scope_wiring.py). Written on every sample,
+        // because a column's length is fixed when the column begins.
+        sc_hz = cast(EC.samplerate, f32) / 100.0;
         an_l[0] = x[0];
         an_l[1] = x[0];
         an_r[0] = x[1];

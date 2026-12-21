@@ -87,7 +87,7 @@ Path("out/My Device.bwdevice").write_bytes(dev.build())
 These were missing from `bwgen.py`, so bo Safety, bo LUFS, bo Spectrum and bo Scope couldn't be rebuilt. They were rewritten from the built devices and checked by rebuilding each device byte for byte (`devdiff.py A.bwdevice B.bwdevice` compares two devices object by object).
 
 - `dev.labels.append((text, rect, colour, align, font))`: optional 5th item, the font style (field `0x1C14`: 1 bold, 5 title).
-- `dev.scopes.append([a, b] + [None] * 9)`: Bitwig's oscilloscope (class `0x676`). Only inputs A and B may be connected: values on the others crash the audio engine.
+- `dev.scopes.append([a, b] + [None] * 9)`: Bitwig's oscilloscope (class `0x676`). The generator connects inputs A and B only; `scope_wiring.py` then connects its time base (Frequency) and trigger source (Trigger Index), see BUILDING.md. The other seven inputs stay unconnected: an early attempt to put values on these inputs stopped the audio engine.
 - `dev.spectra.append(("ana", None, 4.5))`: Bitwig's spectrum analyser (class `0x73B`) fed by a Nitro output; `Device(fft_order=13)` sets its FFT size (field `0x2B27`, 13 = 8192 points).
 - `Trigger(port, label, rects, tooltip=, style=)`: a trigger (`0xEF`) on an `event_inport<void>`, one button (`0x758`) per rect; style 0 BUTTON, 2 INSIDE_DISPLAY (`theme_greys.py` makes 2 borderless).
 - `Readout(port, name, rect, unit=, min=, max=, default=, hidden=True)`: a hidden decimal value (`0x7F5`) on a `value_outport`.

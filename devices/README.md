@@ -1,6 +1,6 @@
 # Devices
 
-Native Bitwig devices. Put the `.bwdevice` files in a folder and add that folder under **Tools > Device Folders** in Patchbay. Their greys follow your Bitwig theme. Made for and tested on Bitwig 6.1.10; they also work in 6.1.4 and 6.1.7. bo Curve and bo Spectrum are version 1.5, the others 1.0.
+Native Bitwig devices. Put the `.bwdevice` files in a folder and add that folder under **Tools > Device Folders** in Patchbay. Their greys follow your Bitwig theme. Made for and tested on Bitwig 6.1.10; they also work in 6.1.4 and 6.1.7. bo Curve and bo Spectrum are version 1.5, bo LUFS and bo Scope 1.1, the others 1.0.
 
 | | Device | What it does | Download |
 |---|---|---|---|

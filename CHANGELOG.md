@@ -2,6 +2,15 @@
 
 Each release on the [Releases](https://github.com/bo3k/bo-bitwig/releases) page is named after its date. Details for each item are on its own page.
 
+## 2026-12-21
+
+**Fixed: bo Master's goniometer and loudness readings on macOS**
+- **bo Scope 1.1** (revision 5) and **bo LUFS 1.1** (revision 3): on macOS (Apple Silicon) bo Master showed no goniometer and no M, S, I and TP values, while the two devices' own panels worked. Both reach bo Master through Bitwig's oscilloscope component, and the devices had left its time base and trigger unconnected. An unconnected time base reads 0. On Windows (x64) the oscilloscope then still records one sample per column, which is why it worked there; on Apple Silicon a single column then takes 8,388,608 samples, almost three minutes at 48 kHz, so nothing arrived. Both devices now set the time base from their code (one sample per column at every sample rate) and the trigger to Free. Windows was not affected and shows what it showed before.
+- **Updating:** replace `bo Scope.bwdevice` and `bo LUFS.bwdevice` in your device folder and restart Bitwig. Keep each of them in one device folder only: where a second folder holds a copy (Patchbay Launcher's, for example), Patchbay registers the first one it finds, which can be the old one. In the test on Windows a project saved with the old devices used the new ones at once; if bo Master still shows nothing, delete the two devices from the project and insert them again.
+- Reported, traced to the oscilloscopes and tested on macOS by a user. Tested on Windows in Bitwig 6.1.10.
+
+**Unchanged:** bo Master 1.0.0 (it needed no change) and the other mods, bo Artificial, bo Curve, bo Safety, bo Spectrum, the Grid modules. Their files are the ones of 2026-12-08.
+
 ## 2026-12-08
 
 Full release after safety, security, stability, consistency, functional and cosmetic improvements and fixes. Everything is version 1.0 now; bo Curve and bo Spectrum, which were past 1.0, are 1.5. Made for and tested on Bitwig 6.1.10 (also runs on 6.1.4 and 6.1.7; the Grid modules on 6.1.7 and later).

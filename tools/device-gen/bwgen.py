@@ -396,9 +396,11 @@ class Device:
                 obj(0x1832, editor_state(760, 20 + 40 * i, [connection(Ref(nitro), out_index[r.port])])),
                 u8(0x25F, 0), u8(0x260, 0), text(0x176, r.name), text(0x335, r.unit), text(0xEF2, ""),
                 obj(0x2BE, vt), flag(0x1D41, False), flag(0x1D42, False), f64(0x2C8, r.default)]))
-        # Bitwig's own oscilloscope (class 0x676), read by bo Master. Only inputs A and B may be connected:
-        # values on the other 9 (Frequency, ScaleA, ScaleB, Trigger Index/Level, Hold off, Slope, Show B,
-        # Note Trigger) crash the audio engine.
+        # Bitwig's own oscilloscope (class 0x676), read by bo Master. The generator connects inputs A and B
+        # only. Its time base (Frequency) and trigger source (Trigger Index) are connected by
+        # scope_wiring.py, the last build step of bo Scope and bo LUFS, which says what was measured and
+        # what ran. The other seven (ScaleA, ScaleB, Trigger Level, Hold off, Slope, Show B, Note Trigger)
+        # stay unconnected: an early attempt to put values on these inputs stopped the audio engine.
         for i, inputs in enumerate(self.scopes):
             assert len(inputs) == 11 and all(x is None for x in inputs[2:]), "scope: only A and B may be connected"
             slots = [connection(Ref(nitro), out_index[n]) if n else connection(None) for n in inputs]
